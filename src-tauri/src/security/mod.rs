@@ -11,6 +11,8 @@ use std::{
 static CHILDREN: OnceLock<Mutex<Vec<Arc<Mutex<Child>>>>> = OnceLock::new();
 static EXITING: AtomicBool = AtomicBool::new(false);
 const LIMIT: usize = 64 * 1024;
+#[cfg(windows)]
+mod process_tree;
 pub struct Output {
     pub stdout: String,
     pub stderr: String,
@@ -32,6 +34,93 @@ pub fn run(
     seconds: u64,
     stop_on_newkeys: bool,
 ) -> Result<Output, String> {
+    run_inner(program, args, seconds, stop_on_newkeys, false)
+}
+
+#[cfg(windows)]
+pub(crate) fn run_browser(program: &str, args: &[&str]) -> Result<Output, String> {
+    run_inner(program, args, 25, false, true)
+}
+
+#[cfg(windows)]
+pub(crate) struct BrowserSession {
+    child: Arc<Mutex<Child>>,
+    tree: Option<process_tree::Tree>,
+}
+
+#[cfg(windows)]
+impl BrowserSession {
+    pub(crate) fn start(program: &std::path::Path, args: &[&str]) -> Result<Self, String> {
+        use std::os::windows::process::CommandExt;
+        let temp =
+            crate::portable::temporary_directory().map_err(|_| "一時フォルダを使用できません")?;
+        let mut registry = CHILDREN
+            .get_or_init(Default::default)
+            .lock()
+            .map_err(|_| "プロセス管理エラー")?;
+        if EXITING.load(Ordering::SeqCst) {
+            return Err("アプリ終了中".into());
+        }
+        let mut child = Command::new(program)
+            .args(args)
+            .env("TEMP", &temp)
+            .env("TMP", &temp)
+            .env("MOZ_CRASHREPORTER_DISABLE", "1")
+            .env("MOZ_CRASHREPORTER_NO_REPORT", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x08000000 | 0x00000004)
+            .spawn()
+            .map_err(|_| "診断用ブラウザを起動できません")?;
+        let tree = match process_tree::Tree::attach_and_resume(&child) {
+            Ok(tree) => tree,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
+        let child = Arc::new(Mutex::new(child));
+        registry.push(child.clone());
+        Ok(Self {
+            child,
+            tree: Some(tree),
+        })
+    }
+
+    pub(crate) fn running(&self) -> bool {
+        !EXITING.load(Ordering::SeqCst)
+            && self
+                .child
+                .lock()
+                .is_ok_and(|mut c| matches!(c.try_wait(), Ok(None)))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for BrowserSession {
+    fn drop(&mut self) {
+        self.tree.take();
+        if let Ok(mut child) = self.child.lock() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Ok(mut registry) = CHILDREN.get_or_init(Default::default).lock() {
+            registry.retain(|child| !Arc::ptr_eq(child, &self.child));
+        }
+    }
+}
+
+fn run_inner(
+    program: &str,
+    args: &[&str],
+    seconds: u64,
+    stop_on_newkeys: bool,
+    browser: bool,
+) -> Result<Output, String> {
+    #[cfg(not(windows))]
+    let _ = browser;
     let mut command = Command::new(program);
     command
         .args(args)
@@ -41,7 +130,7 @@ pub fn run(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
+        command.creation_flags(0x08000000 | if browser { 0x00000004 } else { 0 });
         let temp = crate::portable::temporary_directory()
             .map_err(|_| "アプリ内の一時フォルダを使用できません")?;
         command.env("TEMP", &temp).env("TMP", &temp);
@@ -60,6 +149,19 @@ pub fn run(
             "コマンドを起動できません".into()
         }
     })?;
+    #[cfg(windows)]
+    let tree = if browser {
+        match process_tree::Tree::attach_and_resume(&child) {
+            Ok(tree) => Some(tree),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        }
+    } else {
+        None
+    };
     let stdout = child.stdout.take().ok_or("標準出力を取得できません")?;
     let stderr = child.stderr.take().ok_or("標準エラーを取得できません")?;
     let shared = Arc::new(Mutex::new(child));
@@ -67,7 +169,7 @@ pub fn run(
     drop(registry);
     let out = thread::spawn(move || {
         let mut bytes = vec![];
-        let _ = stdout.take(LIMIT as u64).read_to_end(&mut bytes);
+        let _ = stdout.take((LIMIT + 1) as u64).read_to_end(&mut bytes);
         String::from_utf8_lossy(&bytes).into_owned()
     });
     let verified = Arc::new(AtomicBool::new(false));
@@ -124,6 +226,9 @@ pub fn run(
     if let Ok(mut registry) = CHILDREN.get_or_init(Default::default).lock() {
         registry.retain(|c| !Arc::ptr_eq(c, &shared));
     }
+    // Close the job before joining readers: browser descendants can retain pipes.
+    #[cfg(windows)]
+    drop(tree);
     let stdout = out.join().unwrap_or_default();
     let stderr = err.join().unwrap_or_default();
     if timed_out {

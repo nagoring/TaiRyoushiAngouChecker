@@ -17,10 +17,12 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 # macOS Apple Silicon
 npm run tauri build -- --target aarch64-apple-darwin --bundles dmg
 # WindowsのMSVC環境で実行
-npm run tauri build -- --target x86_64-pc-windows-msvc --no-bundle
+npm run build:windows
 pwsh -File scripts/smoke-windows.ps1
 pwsh -File scripts/package-windows.ps1
 ```
+
+Windows配布用EXEは `src-tauri/target/x86_64-pc-windows-msvc/release/quantum-check.exe`。`build:windows` はTauri CLIと `custom-protocol` を使って画面を内蔵する。`cargo build --release` だけで作ったEXEは開発用localhostへ接続する場合があるため、配布・動作確認には使用しない。
 
 成果物はsrc-tauri/target/(target指定時はtarget名)/release/bundle/。Windowsはインストーラーを作らず、実行ファイルをポータブルZIPにする（dist-artifacts/）。macOSはDMG。自動ビルドは.github/workflows/build.yml。GitHub Actionsの実行結果と成果物はリポジトリのActions画面で確認する。macOS 11以降を最小設定とし、旧OSの互換性は別途試験が必要。Intel Mac向け配布は利用者の指示により対象外。Windows ARM64はOS依存コードを分離済みだが配布ジョブ・実機試験は未対応。
 

@@ -18,6 +18,6 @@ $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
 try {
     $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
     if ('Quantum Check/Quantum Check.exe' -notin $names) { throw 'Portable executable missing from ZIP' }
-    if ($names | Where-Object { $_ -match 'setup\.exe$|uninstall|data/(webview|tmp)/' }) { throw 'Installer or runtime data must not ship in the portable ZIP' }
+    if ($names | Where-Object { $_ -match 'setup\.exe$|uninstall|data/(webview|tmp|log)/' }) { throw 'Installer or runtime data must not ship in the portable ZIP' }
 } finally { $archive.Dispose() }
 Write-Output $zip

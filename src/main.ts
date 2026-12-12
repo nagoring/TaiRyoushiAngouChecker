@@ -1,51 +1,161 @@
 import './styles.css';
-import { api, desktop } from './services/api';
+import { api, desktop, logStatus, record } from './services/api';
 import { parseTrace } from './services/trace';
-import { card, escape } from './components/card';
+import { setDiagnosticConnection } from './services/result';
+import { card, browserTable, escape } from './components/card';
 import type { Diagnostic, Finding, Report } from './types';
-let report:Report|undefined;
-let lastDate=''; let busy=false; let host=''; let port=22;
-const root=document.querySelector<HTMLDivElement>('#app')!;
-const empty=(id:string,name:string):Diagnostic=>({id,name,version:'',support:{state:'untested',detail:'診断を開始すると確認できます',algorithms:[]},configuration:{state:'untested',detail:'診断を開始すると確認できます',algorithms:[]},connection:{state:'untested',detail:'通信は明示操作時のみ実行します',algorithms:[]},notes:[]});
-function render():void {
-  const all=report?[report.tls,report.ssh,...report.browsers]:[];
-  const confirmed=all.filter(d=>d.connection.state==='confirmed').length;
-  root.innerHTML=`<header><div class="brand-mark">Q<span>✓</span></div><div><h1>Quantum Check</h1><p>通信のこれからを、確かめよう。</p></div><span class="readonly">読み取り専用 <span>v0.1.1</span></span></header>
-  <main><div class="page-heading"><div><span class="eyebrow">YOUR CONNECTIONS</span><h2>暗号通信のチェック</h2></div><button id="diagnose" class="primary" ${busy||!desktop?'disabled':''}>${busy?'確認しています…':'↻ すべて診断する'}</button></div>
-  ${!desktop?'<div class="notice">表示プレビューです。実機の診断はTauriアプリで実行してください。サンプル結果は表示しません。</div>':''}
-  <section class="overview"><div class="overview-icon">◈</div><div class="overview-main"><span>総合診断結果</span><h3>${report?confirmed?`${confirmed}項目でPQC通信を確認`:'実通信はまだ確認できていません':'まずは、このPCの状態を確認'}</h3><p>${report?`${all.length}項目を検出。通信確認はアプリ・接続先ごとに行います。`:'診断は設定を変えずに、利用できる暗号方式を調べます。'}</p></div></section>
-  <div class="system-bar"><span>${report?escape(`${report.system.os} ${report.system.version} · ${report.system.arch} · Build ${report.system.build}`):'OS情報：未取得'}</span><span>最終診断：${escape(lastDate||'未診断')}</span></div>
-  <div id="message" role="status" aria-live="polite"></div>
-  <section class="section"><div class="section-heading"><h2>システムの通信</h2><span>対応・設定・実通信をそれぞれ確認</span></div>${card(report?.tls??empty('tls','OS標準TLS'),'tls')}
-  ${report?.system.os==='Windows'?'<div class="network-box"><p>通信先：<strong>www.cloudflare.com/cdn-cgi/trace</strong><br>目的：Schannelで実際に選ばれた鍵交換を確認。接続先にはIPアドレスが伝わります。VPN・プロキシ・HTTPS検査の影響を受ける場合があります。</p><label><input type="checkbox" id="tls-consent"> 通信先と目的を確認しました</label><button id="tls-test" class="secondary" '+(busy?'disabled':'')+'>Schannelの実通信を確認</button></div>':''}</section>
-  <section class="section"><div class="section-heading"><h2>ブラウザ</h2><span>${report?`${report.browsers.length}件を検出`:'インストール済みのみ表示'}</span></div>${report?report.browsers.length?report.browsers.map(d=>card(d,'browser')).join(''):'<div class="empty">標準のインストール先に対象ブラウザが見つかりませんでした。</div>':'<div class="empty">診断すると、このPCのブラウザが表示されます。</div>'}</section>
-  <section class="section"><div class="section-heading"><h2>SSH接続</h2><span>ML-KEM / NTRU Prime</span></div>${card(report?.ssh??empty('ssh','OpenSSH'),'ssh')}
-  <div class="network-box"><div class="input-row"><label>対象ホスト<input id="host" placeholder="ssh.example.com" value="${escape(host)}" maxlength="253" autocomplete="off" spellcheck="false"></label><label class="port">ポート<input id="port" type="number" min="1" max="65535" value="${port}"></label></div><p>設定診断は対象ホストのssh -Gを確認します。複雑な設定では副作用を避けるため自動評価を保留します。</p><p>実通信は上記ホストへの直接接続です。ユーザーのSSH設定・プロキシは使いません。既知のホスト鍵を厳密に検証し、鍵交換後に終了します。秘密鍵・パスワードは使用せず、known_hostsも変更しません。</p><label><input id="ssh-consent" type="checkbox"> 接続許可のあるサーバーで、上記の通信に同意します</label><button id="ssh-test" class="secondary" ${busy||!desktop?'disabled':''}>SSHの実通信を確認</button></div></section>
-  <section class="help"><strong>この診断でわかること</strong><p>主に通信の「鍵交換」を確認します。PQC電子署名・証明書への対応や、PC全体の安全性を保証するものではありません。従来型の通信という結果だけで、危険なPCと判断する必要はありません。</p></section>
-  <footer><button id="recommend" class="subtle">推奨設定を確認する</button><button disabled title="Phase 4で実装予定">設定を適用する</button><button disabled title="Phase 4で実装予定">設定を元に戻す</button><button id="copy" class="secondary" ${report?'':'disabled'}>診断結果をコピーする</button><p>設定変更・バックアップ・復元はPhase 4で対応予定です。診断結果は外部送信しません。</p></footer></main><dialog id="dialog" aria-labelledby="dialog-title"></dialog>`;
+
+let report: Report | undefined;
+let lastDate = '';
+let busy = false;
+let statusMessage = '';
+let statusError = false;
+const root = document.querySelector<HTMLDivElement>('#app')!;
+const automatic = (id: string): boolean => report?.system.os === 'Windows' && ['chrome', 'edge', 'brave', 'firefox'].includes(id);
+
+function render(): void {
+  const all = report ? [report.tls, ...report.browsers] : [];
+  const confirmed = all.filter(d => d.connection.state === 'confirmed').length;
+  root.innerHTML = `<header><div><h1>Quantum Check</h1><p>このPCの暗号通信を確認するツール</p></div><span class="readonly">設定変更なし · v0.1.2</span></header>
+  <main><h2>このPCの通信を調べる</h2>
+  <p class="intro">このPCやブラウザが、量子コンピューターに備えた「耐量子暗号」に対応しているかを調べます。</p>
+  ${!desktop ? '<p class="notice">表示プレビューです。PCの検査はデスクトップアプリで実行してください。</p>' : ''}
+  <section class="start-box" aria-label="確認の手順"><ol><li><strong>PC情報確認</strong> — OSとインストール済みブラウザを確認します。外部通信はしません。</li><li><strong>通信を確認する</strong> — 普段使うブラウザからチェックしてください。Windows標準通信は別に確認できます。通信先を確認してから開始します。</li></ol><button id="diagnose" class="primary" ${busy || !desktop ? 'disabled' : ''}>${busy ? '確認しています…' : 'PC情報確認'}</button></section>
+  <div id="message" class="${statusMessage ? statusError ? 'message error' : 'message' : ''}" role="status" aria-live="polite">${escape(statusMessage)}</div>
+  ${report ? `<section class="overview"><h3>${confirmed ? `${confirmed}項目で耐量子暗号対応を確認しました` : 'PCの情報を確認しました'}</h3><p>${confirmed ? '結果は検査した接続・環境についてのものです。' : '次は、下の「通信を確認する」から実際の通信を調べてください。'}「確認できません」は非対応や危険という意味ではありません。</p></section>
+  <div class="system-bar"><span>${escape(`${report.system.os} ${report.system.version} · ${report.system.arch}`)}</span><span>確認日時：${escape(lastDate)}</span></div>
+  <section class="section"><div class="section-heading"><h2>2. ブラウザの通信を確認する</h2><p>Cloudflareのチェッカーを使います。ブラウザを選んでチェックしてください。</p></div>${report.browsers.length ? browserTable(report.browsers) : '<p class="empty">対応するブラウザが標準のインストール先に見つかりませんでした。</p>'}</section>
+  <section class="section"><div class="section-heading"><h2>OSの標準通信</h2><p>ブラウザとは別に、OS標準の通信機能を調べます。</p></div>${card(report.tls, 'tls', report.system.os === 'Windows')}</section>` : ''}
+  <details class="help"><summary>結果の見方（詳細）</summary><p>「耐量子暗号が有効・通信は未確認」は、Windowsの設定一覧で有効な方式を確認した状態です。「耐量子暗号での通信を確認済」は、実際の通信で耐量子暗号の鍵交換を確認した状態です。ブラウザとWindows標準通信の結果は別々です。従来方式で通信しただけでは、アプリ自体が未対応とは断定できません。PC全体や電子署名・証明書の安全性を保証する検査ではありません。</p></details>
+  <footer><button id="recommend">結果が気になったら</button><button id="copy" ${report ? '' : 'disabled'}>結果をコピーする</button><p>PCの設定は変更しません。診断結果を外部送信する機能はありません。</p><details class="journal"><summary id="journal-summary">${logStatus.includes('失敗') ? '操作ログの保存に失敗しています' : '操作ログについて'}</summary><p id="log-status" role="status">${escape(logStatus)}</p></details></footer></main><dialog id="dialog" aria-labelledby="dialog-title"></dialog>`;
   bind();
 }
-function readHost():void {host=(document.querySelector<HTMLInputElement>('#host')?.value??'').trim();port=Number(document.querySelector<HTMLInputElement>('#port')?.value??22);}
-function message(text:string,error=false):void {const el=document.querySelector<HTMLDivElement>('#message')!;el.textContent=text;el.className=error?'message error':'message';}
-async function task(fn:()=>Promise<void>):Promise<void> {if(busy)return; readHost();busy=true;document.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=true);try{await fn();}catch(e){message(typeof e==='string'?e:'処理に失敗しました。もう一度お試しください',true);}finally{busy=false;document.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.disabled=false);document.querySelectorAll<HTMLButtonElement>('footer button[title]').forEach(b=>b.disabled=true); if(!report)document.querySelector<HTMLButtonElement>('#copy')!.disabled=true;if(!desktop){document.querySelector<HTMLButtonElement>('#diagnose')!.disabled=true;document.querySelector<HTMLButtonElement>('#ssh-test')!.disabled=true;}}}
-async function diagnose(id?:string):Promise<void>{await task(async()=>{const next=await api.diagnose(host);if(id&&report){if(id==='tls')report.tls=next.tls;else report.ssh=next.ssh;}else{report=next;}lastDate=new Date().toLocaleString('ja-JP');busy=false;render();message('読み取り専用の診断が完了しました。実通信は個別に確認してください。');});}
-function show(html:string):void {const d=document.querySelector<HTMLDialogElement>('#dialog')!;d.innerHTML=html+'<button id="close-dialog" class="secondary">閉じる</button>';d.showModal();document.querySelector('#close-dialog')!.addEventListener('click',()=>d.close());}
-function browserDialog(id:string):void {
-  const d=report?.browsers.find(b=>b.id===id);if(!d)return;
-  show(`<h2 id="dialog-title">${escape(d.name)}の実通信</h2><p>通信先：<strong>https://www.cloudflare.com/cdn-cgi/trace</strong></p><p>目的：このブラウザのTLS鍵交換を確認します。通信先にはIPアドレスが伝わります。VPNやHTTPS検査の影響を受ける場合があります。</p><label class="check"><input type="checkbox" id="browser-consent"> 通信先と目的を確認しました</label><button id="open-browser" class="primary">${escape(d.name)}で診断ページを開く</button><p>このブラウザで表示された <code>kex=...</code> の1行をコピーしてください。IPアドレス等の情報は保存しません。</p><label>kexの行<textarea id="trace" placeholder="kex=X25519MLKEM768" maxlength="65536" rows="3"></textarea></label><label class="check"><input type="checkbox" id="source-confirm"> ${escape(d.name)}で取得した結果です</label><button id="import-trace" class="secondary">結果を取り込む</button><p id="dialog-message" role="status"></p>`);
-  const status=(s:string)=>{document.querySelector('#dialog-message')!.textContent=s;};
-  document.querySelector('#open-browser')!.addEventListener('click',async()=>{const consent=document.querySelector<HTMLInputElement>('#browser-consent')!.checked;if(!consent){status('通信への同意を確認してください');return;}try{await api.browser(id,consent);status('指定したブラウザでkexの行を確認してください');}catch(e){status(String(e));}});
-  document.querySelector('#import-trace')!.addEventListener('click',()=>{if(!document.querySelector<HTMLInputElement>('#source-confirm')!.checked){status('結果を取得したブラウザを確認してください');return;}d.connection=parseTrace(document.querySelector<HTMLTextAreaElement>('#trace')!.value);if(d.connection.state==='confirmed')d.support={state:'supported',detail:'ユーザーが入力した、このブラウザの実通信結果から対応を確認',algorithms:[...d.connection.algorithms]};lastDate=new Date().toLocaleString('ja-JP');document.querySelector<HTMLDialogElement>('#dialog')!.close();readHost();render();message('ブラウザの結果を取り込みました（ユーザー入力・自己申告）。');});
-}
-function setConnection(id:'tls'|'ssh',finding:Finding):void {if(!report)return;report[id].connection=finding;lastDate=new Date().toLocaleString('ja-JP');busy=false;render();message(finding.detail,finding.state==='error');}
-function bind():void {
-  document.querySelector('#diagnose')!.addEventListener('click',()=>void diagnose());
-  document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(b=>b.addEventListener('click',()=>{if(!desktop){message('Tauriアプリで診断を実行してください');return;}readHost();if(b.dataset.action==='browser')browserDialog(b.dataset.id!);else void diagnose(b.dataset.id);}));
-  document.querySelector('#tls-test')?.addEventListener('click',()=>{const consent=document.querySelector<HTMLInputElement>('#tls-consent')!.checked;if(!consent){message('Cloudflareへの通信に同意してください');return;}void task(async()=>{try{setConnection('tls',await api.schannel(consent));}catch(e){setConnection('tls',{state:'error',detail:String(e),algorithms:[]});}});});
-  document.querySelector('#ssh-test')!.addEventListener('click',()=>{readHost();const consent=document.querySelector<HTMLInputElement>('#ssh-consent')!.checked;if(!consent){message('接続先への許可と通信への同意を確認してください');return;}if(!host||!Number.isInteger(port)||port<1||port>65535){message('対象ホストと有効なポートを入力してください');return;}if(!report){message('先に「すべて診断する」を実行してください');return;}void task(async()=>{try{setConnection('ssh',await api.ssh(host,port,consent));}catch(e){setConnection('ssh',{state:'error',detail:String(e),algorithms:[]});}});});
-  document.querySelector('#recommend')!.addEventListener('click',()=>show('<h2 id="dialog-title">推奨設定について</h2><p>まずOS・ブラウザ・OpenSSHを公式の更新方法で最新に保ち、接続先の対応も確認してください。組織管理のPCは管理者に相談してください。</p><p>OpenSSHはML-KEMまたはNTRU Primeのハイブリッドが最優先なら変更不要です。非優先の場合も、既存のHost・Match・Includeと従来方式のフォールバックを確認してから設定を検討します。</p><p>Windowsは有効一覧にPQCがない場合、未対応とは断定できません。macOSはAPIごとに対応が異なります。</p><p>この版は読み取り専用です。設定適用・差分・バックアップ・復元はPhase 4で実装予定です。</p>'));
-  document.querySelector('#copy')!.addEventListener('click',()=>{if(!report)return;const text=JSON.stringify({app:'Quantum Check 0.1.1',diagnosedAt:lastDate,scope:'鍵交換の診断。PC全体・署名・証明書の保証ではありません。ブラウザ結果はユーザー入力。SSH実通信は空設定の直接接続。',...report},null,2);show(`<h2 id="dialog-title">診断結果</h2><p>IPアドレス・対象SSHホスト・生の通信ログは含みません。コピーできない場合は下のテキストを選択してください。</p><textarea id="report-text" rows="10" readonly>${escape(text)}</textarea><button id="clipboard" class="primary">クリップボードにコピー</button><p id="copy-message" role="status"></p>`);const area=document.querySelector<HTMLTextAreaElement>('#report-text')!;area.select();document.querySelector('#clipboard')!.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(text);document.querySelector('#copy-message')!.textContent='コピーしました';}catch{area.select();document.querySelector('#copy-message')!.textContent='テキストを選択しました。OSのコピー操作を使用してください';}});});
-}
-render();
 
-if (desktop) { void api.ready().catch(()=>{}); }
+function message(text: string, error = false): void {
+  statusMessage = text;
+  statusError = error;
+  const el = document.querySelector<HTMLDivElement>('#message');
+  if (el) { el.textContent = text; el.className = error ? 'message error' : 'message'; }
+}
+async function task(fn: () => Promise<void>): Promise<void> {
+  if (busy) return;
+  busy = true;
+  document.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.disabled = true);
+  try { await fn(); }
+  catch (e) { message(typeof e === 'string' ? e : '確認に失敗しました。もう一度お試しください。', true); }
+  finally { busy = false; render(); }
+}
+async function diagnose(id?: string): Promise<void> {
+  await task(async () => {
+    message('PCの情報を確認しています。外部通信は行いません。');
+    const next = await api.diagnose();
+    if (id === 'tls' && report) report.tls = next.tls;
+    else report = next;
+    lastDate = new Date().toLocaleString('ja-JP');
+    message(id ? '設定情報を更新しました。通信チェックは行っていません。' : 'PCの確認が終わりました。次は各項目の「チェックする」を押してください。');
+  });
+}
+function show(html: string): HTMLDialogElement {
+  const dialog = document.querySelector<HTMLDialogElement>('#dialog')!;
+  dialog.innerHTML = html + '<button id="close-dialog">閉じる</button>';
+  dialog.showModal();
+  dialog.querySelector('#close-dialog')!.addEventListener('click', () => dialog.close());
+  return dialog;
+}
+const destination = '<p>Cloudflareのチェッカーを使います。<br><small>https://www.cloudflare.com/cdn-cgi/trace</small></p>';
+function updateBrowser(d: Diagnostic, finding: Finding): void {
+  setDiagnosticConnection(d, finding);
+  lastDate = new Date().toLocaleString('ja-JP');
+}
+function browserDialog(id: string): void {
+  const d = report?.browsers.find(b => b.id === id);
+  if (!d) return;
+  const canAuto = automatic(id);
+  const dialog = show(`<h2 id="dialog-title">${escape(d.name)}をチェック</h2>${destination}
+    ${canAuto ? '<button id="auto-browser" class="primary">チェックを開始する</button>' : '<p>このブラウザは手動で確認します。</p>'}
+    <p class="progress" id="dialog-message" role="status" aria-live="polite"></p>
+    <details ${canAuto ? '' : 'open'}><summary>手動で確認する</summary><ol><li>下のボタンでチェックページを開きます。</li><li>ページをすべてコピーして、下の欄に貼り付けます。</li></ol><button id="open-browser">${escape(d.name)}でページを開く</button><label>コピーしたページの内容<textarea id="trace" placeholder="ここに貼り付けてください" maxlength="65536" rows="4"></textarea></label><button id="import-trace">${escape(d.name)}の結果として確認する</button></details>`);
+  const status = dialog.querySelector<HTMLParagraphElement>('#dialog-message')!;
+  dialog.querySelector('#auto-browser')?.addEventListener('click', () => {
+    status.textContent = 'チェックしています…';
+    void task(async () => {
+      try {
+        updateBrowser(d, await api.browserTest(id, true));
+        message(`${d.name}のチェックが終わりました。`);
+      } catch (e) {
+        updateBrowser(d, { state: 'error', detail: String(e), algorithms: [] });
+        message(`${d.name}のチェックに失敗しました。「詳細」を確認してください。`, true);
+      }
+    });
+  });
+  const open = dialog.querySelector<HTMLButtonElement>('#open-browser')!;
+  open.addEventListener('click', async () => {
+    if (busy) { status.textContent = 'ほかのチェックが終わるまでお待ちください。'; return; }
+    busy = true;
+    const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).map(b => [b, b.disabled] as const);
+    buttons.forEach(([b]) => b.disabled = true);
+    status.textContent = 'ブラウザを開いています…';
+    try { await api.browser(id, true); status.textContent = '開いたページをコピーして、下の欄に貼り付けてください。'; }
+    catch (e) { status.textContent = String(e); }
+    finally { busy = false; buttons.forEach(([b, disabled]) => b.disabled = disabled); }
+  });
+  dialog.querySelector('#import-trace')!.addEventListener('click', () => {
+    const result = parseTrace(dialog.querySelector<HTMLTextAreaElement>('#trace')!.value);
+    updateBrowser(d, result);
+    void record('browserImport', 'completed', [result.state]);
+      message(`${d.name}の結果を確認しました。`);
+    render();
+  });
+}
+function tlsDialog(): void {
+  const dialog = show(`<h2 id="dialog-title">Windows標準の通信をチェック</h2>${destination}<button id="run-tls" class="primary">チェックを開始する</button><p id="dialog-message" role="status"></p>`);
+  dialog.querySelector('#run-tls')!.addEventListener('click', () => {
+    dialog.querySelector('#dialog-message')!.textContent = 'チェックしています…';
+    void task(async () => {
+      try { setConnection('tls', await api.schannel(true)); }
+      catch (e) { setConnection('tls', { state: 'error', detail: String(e), algorithms: [] }); }
+    });
+  });
+}
+function setConnection(id: 'tls', finding: Finding): void {
+  if (!report) return;
+  setDiagnosticConnection(report[id], finding);
+  lastDate = new Date().toLocaleString('ja-JP');
+  message(finding.state === 'error' ? 'チェックに失敗しました。「詳細」を確認してください。' : 'チェックが終わりました。', finding.state === 'error');
+}
+function bind(): void {
+  document.querySelector('#diagnose')!.addEventListener('click', () => void diagnose());
+  document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(b => b.addEventListener('click', () => {
+    if (!desktop || busy) return;
+    if (b.dataset.action === 'browser') browserDialog(b.dataset.id!);
+    else if (b.dataset.action === 'browser-details') {
+      const row = document.getElementById(`browser-details-${b.dataset.id}`);
+      if (!row) return;
+      row.hidden = !row.hidden;
+      b.setAttribute('aria-expanded', String(!row.hidden));
+      b.textContent = row.hidden ? '▸ 詳細' : '▾ 詳細';
+    }
+    else if (b.dataset.action === 'tls') tlsDialog();
+    else void diagnose(b.dataset.id);
+  }));
+  document.querySelector('#recommend')!.addEventListener('click', () => show('<h2 id="dialog-title">結果が気になったら</h2><p>まずはOSとブラウザを、それぞれの公式の更新機能で最新にしてください。会社や学校のPCでは管理者に相談してください。</p><p>「従来の方式で通信」の場合、接続先やVPN・プロキシの影響も考えられます。PQCを使っていないという結果だけで、PCが危険とは判断しません。</p><p>「確認できません」の場合は、各項目に表示された理由を確認してください。このツールが設定を自動変更することはありません。</p>'));
+  document.querySelector('#copy')!.addEventListener('click', () => {
+    if (!report) return;
+    const text = JSON.stringify({ app: 'Quantum Check 0.1.2', diagnosedAt: lastDate, scope: '鍵交換の検査。PC全体・署名・証明書の保証ではありません。ブラウザの自動確認は一時環境、手動確認はユーザー入力です。', ...report }, null, 2);
+    const dialog = show(`<h2 id="dialog-title">確認した結果</h2><p>IP・生の通信ログは含みません。コピーできない場合はテキストを選択してコピーできます。</p><textarea id="report-text" rows="10" readonly>${escape(text)}</textarea><button id="clipboard" class="primary">クリップボードにコピーする</button><p id="copy-message" role="status"></p>`);
+    const area = dialog.querySelector<HTMLTextAreaElement>('#report-text')!;
+    area.select();
+    dialog.querySelector('#clipboard')!.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); void record('reportCopy', 'completed'); dialog.querySelector('#copy-message')!.textContent = 'コピーしました。'; }
+      catch { void record('reportCopy', 'failed'); area.select(); dialog.querySelector('#copy-message')!.textContent = '選択したテキストをOSのコピー操作でコピーしてください。'; }
+    });
+  });
+}
+window.addEventListener('journal-status', () => {
+  const el = document.querySelector('#log-status');
+  if (el) el.textContent = logStatus;
+  const summary = document.querySelector('#journal-summary');
+  if (summary) summary.textContent = logStatus.includes('失敗') ? '操作ログの保存に失敗しています' : '操作ログについて';
+});
+render();
+if (desktop) void api.ready().catch(() => {});

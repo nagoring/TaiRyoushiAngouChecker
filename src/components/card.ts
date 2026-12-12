@@ -1,11 +1,40 @@
-import type { Diagnostic, Finding } from '../types';
+import type { Diagnostic } from '../types';
 import { ja } from '../i18n/ja';
-export const escape = (s:string):string=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const symbol=(s:Finding['state'])=>s==='confirmed'||s==='supported'?'✓':s==='error'?'!':s==='recommended'||s==='classical'?'△':'−';
-export function axis(label:string,f:Finding):string {
-  const stateLabel=f.state==='supported'&&label===ja.axes.support?'PQC対応':ja.states[f.state];
-  return `<div class="axis"><span class="axis-label">${label}</span><span class="badge ${f.state}">${symbol(f.state)} ${stateLabel}</span><p>${escape(f.detail)}</p>${f.algorithms.length?`<div class="algorithms">${f.algorithms.map(a=>`<code>${escape(a)}</code>`).join('')}</div>`:''}</div>`;
+import { resultSummary } from '../services/result';
+import { windowsSettingsGuide } from './windows-guide';
+export const escape = (s: string): string => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+function result(d: Diagnostic): string {
+  const summary = resultSummary(d);
+  const symbol = summary.state === 'confirmed' ? '✓' : summary.state === 'unsupported' ? '×' : ['unknown', 'error', 'classical'].includes(summary.state) ? '?' : '−';
+  return `<span class="result ${summary.state}"><span class="result-symbol" aria-hidden="true">${symbol}</span><span>${escape(summary.label)}</span></span>`;
 }
-export function card(d:Diagnostic,kind:'tls'|'ssh'|'browser'):string {
-  return `<article class="card" id="card-${escape(d.id)}"><div class="card-heading"><div class="app-icon ${kind}">${kind==='tls'?'◈':kind==='ssh'?'>_':d.name.slice(0,1)}</div><div class="card-name"><h3>${escape(d.name)}</h3><span>${escape(d.version|| (kind==='tls'?'OSの標準通信':kind==='ssh'?'リモート接続の鍵交換':'ブラウザの通信'))}</span></div><button class="subtle" data-action="${kind==='browser'?'browser':'individual'}" data-id="${escape(d.id)}">${kind==='browser'?'実通信を確認':'個別に診断'}</button></div><div class="axes">${axis(ja.axes.support,d.support)}${axis(ja.axes.configuration,d.configuration)}${axis(ja.axes.connection,d.connection)}</div><details><summary>詳細情報を表示する</summary>${d.notes.map(n=>`<p>${escape(n)}</p>`).join('')}${Object.entries(ja.axes).map(([key,label])=>{const f=d[key as 'support'|'configuration'|'connection'];return `<p><strong>${label}</strong>：${escape(f.detail)}</p>${f.algorithms.map(a=>`<code>${escape(a)}</code> `).join('')}`;}).join('')}</details></article>`;
+
+function diagnosticDetails(d: Diagnostic): string {
+  return `<p>対応は鍵交換方式についての判定です。PC全体や電子署名・証明書の安全性を保証するものではありません。</p>
+    ${Object.entries(ja.axes).map(([key, label]) => {
+      const finding = d[key as 'support' | 'configuration' | 'connection'];
+      return `<p><strong>${label}</strong>：${escape(finding.detail)}</p>${finding.algorithms.map(a => `<code>${escape(a)}</code> `).join('')}`;
+    }).join('')}
+    ${d.notes.map(n => `<p>${escape(n)}</p>`).join('')}`;
+}
+
+export function browserTable(browsers: Diagnostic[]): string {
+  return `<div class="browser-list"><table class="browser-table" aria-label="ブラウザごとの耐量子暗号チェック結果">
+    <thead><tr><th scope="col">ブラウザ</th><th scope="col">バージョン</th><th scope="col">判定結果</th><th scope="col">操作</th></tr></thead>
+    <tbody>${browsers.map(d => `<tr id="card-${escape(d.id)}"><th scope="row">${escape(d.name)}</th><td class="browser-version">${escape(d.version || '未取得')}</td><td>${result(d)}</td><td class="browser-actions"><button data-action="browser" data-id="${escape(d.id)}">チェックする</button><button data-action="browser-details" data-id="${escape(d.id)}" aria-expanded="false" aria-controls="browser-details-${escape(d.id)}" aria-label="${escape(d.name)}の詳細">▸ 詳細</button></td></tr>
+      <tr id="browser-details-${escape(d.id)}" class="browser-detail-row" hidden><td colspan="4"><div class="browser-detail-content">${diagnosticDetails(d)}</div></td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+export function card(d: Diagnostic, kind: 'tls' | 'browser', canCheck = false): string {
+  const action = kind === 'browser' ? 'browser' : kind === 'tls' && canCheck ? 'tls' : undefined;
+  return `<article class="card" id="card-${escape(d.id)}">
+    <div class="card-heading"><div class="card-name"><h3>${escape(d.name)}</h3><span>${escape(d.version || (kind === 'tls' ? 'OSの標準通信' : 'ブラウザ'))}</span></div>
+    ${result(d)}
+    ${action ? `<button data-action="${action}" data-id="${escape(d.id)}">チェックする</button>` : ''}</div>
+    <details><summary>詳細</summary>${diagnosticDetails(d)}
+    ${kind === 'tls' && canCheck ? `<details class="windows-guide" open><summary>Windowsの暗号設定を変更する方法（手動）</summary><div class="guide-content">${windowsSettingsGuide(d)}</div></details>` : ''}
+    ${kind !== 'browser' ? `<p>設定情報の再取得では、外部通信のチェックは行いません。</p><button data-action="individual" data-id="${escape(d.id)}">設定情報を再取得する</button>` : ''}</details>
+  </article>`;
 }

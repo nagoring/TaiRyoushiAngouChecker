@@ -1,6 +1,6 @@
 [package]
 name = "quantum-check"
-version = "0.1.1"
+version = "0.1.2"
 description = "Read-only post-quantum key exchange diagnostics"
 authors = ["Quantum Check contributors"]
 license = "MIT"
@@ -19,6 +19,7 @@ required-features = ["desktop"]
 [features]
 default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-build"]
+custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
@@ -27,6 +28,10 @@ tauri-build = { version = "2", features = [], optional = true }
 tauri = { version = "2", features = [], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 
 [profile.release]
 codegen-units = 1

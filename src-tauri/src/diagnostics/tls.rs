@@ -1,5 +1,7 @@
 use crate::models::{Diagnostic, Finding, State};
 pub const TRACE: &str = "https://www.cloudflare.com/cdn-cgi/trace";
+#[cfg(windows)]
+const SCHANNEL_CONFIGURATION_SCRIPT: &str = r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $g=@(Get-TlsEccCurve | ForEach-Object { foreach ($curve in $_) { if ($curve -isnot [string]) { throw 'Unexpected curve type' }; $curve } }); $p=Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002' -ErrorAction SilentlyContinue; @{groups=$g;managed=($null -ne $p.EccCurves)} | ConvertTo-Json -Compress"#;
 pub fn is_schannel(version: &str) -> bool {
     let first = version.lines().next().unwrap_or("");
     first.split_whitespace().any(|s| s == "Schannel")
@@ -88,7 +90,9 @@ pub fn schannel_groups(groups: &[String], managed: bool) -> (Finding, Finding) {
 }
 pub fn parse_schannel(text: &str) -> (Finding, Finding) {
     let unknown = || {
-        let f = Finding::unknown("TLSグループのJSON形式が未知・空・不完全です");
+        let f = Finding::unknown(
+            "Windowsの暗号設定情報を読み取れませんでした。実通信による対応確認とは別の情報です",
+        );
         (f.clone(), f)
     };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
@@ -113,9 +117,7 @@ pub fn diagnose() -> Diagnostic {
     #[cfg(windows)]
     {
         let mut d = Diagnostic::new("tls", "Windows標準TLS / Schannel");
-        let result = crate::security::powershell(
-            r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $g=@(Get-TlsEccCurve | ForEach-Object { $_.CurveName }); $p=Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002' -ErrorAction SilentlyContinue; @{groups=$g;managed=($null -ne $p.EccCurves)} | ConvertTo-Json -Compress"#,
-        );
+        let result = crate::security::powershell(SCHANNEL_CONFIGURATION_SCRIPT);
         match result {
             Ok(o) if o.success => (d.support, d.configuration) = parse_schannel(&o.stdout),
             _ => {
@@ -124,7 +126,7 @@ pub fn diagnose() -> Diagnostic {
             }
         }
         d.notes
-            .push("有効一覧からOSの未対応を断定しません。設定変更はPhase 4で対応予定です".into());
+            .push("有効な方式の一覧は設定上の確認です。実際の通信で使われるかは、カードの「チェックする」で別に確認できます".into());
         d
     }
     #[cfg(not(windows))]
@@ -186,6 +188,25 @@ pub fn test_schannel() -> Result<Finding, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn windows_configuration_query_accepts_native_string_lists() {
+        for source in [
+            "function Get-TlsEccCurve { $curves = [System.Collections.Generic.List[string]]::new(); $curves.Add('x25519_mlkem768'); $curves.Add('curve25519'); Write-Output -NoEnumerate $curves };",
+            "function Get-TlsEccCurve { 'x25519_mlkem768'; 'curve25519' };",
+        ] {
+            let script = format!(
+                "{source} function Get-ItemProperty {{ $null }}; {SCHANNEL_CONFIGURATION_SCRIPT}"
+            );
+            let output = crate::security::powershell(&script).unwrap();
+            assert!(output.success);
+            let (support, configuration) = parse_schannel(&output.stdout);
+            assert_eq!(support.state, State::Supported);
+            assert_eq!(configuration.state, State::Supported);
+            assert_eq!(configuration.algorithms, ["x25519_mlkem768", "curve25519"]);
+        }
+    }
+
     #[test]
     fn backend_must_be_schannel() {
         assert!(is_schannel(

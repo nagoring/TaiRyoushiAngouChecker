@@ -47,7 +47,7 @@ jobs:
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - name: Build Windows portable executable
         if: runner.os == 'Windows'
-        run: npm run tauri build -- --target ${{ matrix.target }} --no-bundle
+        run: npm run build:windows
       - name: Verify Windows portable startup and storage
         if: runner.os == 'Windows'
         shell: pwsh

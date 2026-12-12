@@ -2,6 +2,8 @@ use crate::{
     models::{Diagnostic, Finding},
     security,
 };
+#[cfg(windows)]
+mod remote;
 struct Browser {
     id: &'static str,
     name: &'static str,
@@ -113,9 +115,333 @@ pub fn detect() -> Vec<Diagnostic> {
         let mut d=Diagnostic::new(b.id,b.name); d.version=version(&p);
         d.support=Finding::unknown("バージョンだけではPQC対応を断定しません。ブラウザで実通信を確認してください");
         d.configuration=Finding::unknown("プロファイル・組織ポリシーを変更せず、設定状況の自動判定は行いません");
-        d.notes.push("このブラウザで開いたCloudflareページのkex行を入力してください。他アプリの結果とは区別します".into()); d
+        d.notes.push(if automatic_supported(b.id) {
+            "Cloudflareのチェッカーを使い、このブラウザの一時環境で鍵交換方式を自動確認します。コピーや入力は不要です"
+        } else {
+            "手動確認では、このブラウザで開いたCloudflareページのkex行を入力してください。他アプリの結果とは区別します"
+        }.into()); d
     })).collect()
 }
+
+pub fn automatic_supported(id: &str) -> bool {
+    cfg!(windows) && matches!(id, "chrome" | "edge" | "brave" | "firefox")
+}
+
+pub fn parse_dom(html: &str) -> Finding {
+    let unknown =
+        || Finding::unknown("チェック結果の形式を読み取れませんでした。手動確認をお試しください");
+    if html.trim().is_empty() {
+        return Finding::unknown("ブラウザからページの内容が返されませんでした。自動取得の失敗であり、耐量子暗号の未対応を意味しません。手動確認をお試しください");
+    }
+    if html.len() > 65536 {
+        return Finding::unknown(
+            "取得したページが大きすぎるため判定を中止しました。手動確認をお試しください",
+        );
+    }
+    if html.contains("Opening in existing browser session") {
+        return Finding::unknown("起動中のブラウザに処理が渡され、診断用環境の結果を取得できませんでした。手動確認をお試しください");
+    }
+    if let Some(error) = page_load_error(html) {
+        return error;
+    }
+    if html.matches("<pre").count() != 1 {
+        return unknown();
+    }
+    let Some((_, rest)) = html.split_once("<pre") else {
+        return unknown();
+    };
+    let Some((_, rest)) = rest.split_once('>') else {
+        return unknown();
+    };
+    let Some((text, _)) = rest.split_once("</pre>") else {
+        return unknown();
+    };
+    if text.contains(['<', '>']) {
+        return unknown();
+    }
+    let mut result = super::tls::parse_trace(text);
+    result.detail = format!(
+        "自動確認（一時環境）：{}。普段のプロファイル・拡張機能は使用していません",
+        result.detail
+    );
+    result
+}
+
+// Return only allowlisted codes and fixed descriptions, never raw page/stderr.
+fn page_load_error(text: &str) -> Option<Finding> {
+    for (code, reason) in [
+        (
+            "ERR_NAME_NOT_RESOLVED",
+            "チェック先の名前解決に失敗しました",
+        ),
+        (
+            "ERR_INTERNET_DISCONNECTED",
+            "ブラウザがインターネットに接続できませんでした",
+        ),
+        (
+            "ERR_CONNECTION_TIMED_OUT",
+            "チェック先への接続がタイムアウトしました",
+        ),
+        (
+            "ERR_CONNECTION_RESET",
+            "チェック先への接続が途中で切断されました",
+        ),
+        (
+            "ERR_CONNECTION_REFUSED",
+            "チェック先への接続が拒否されました",
+        ),
+        ("ERR_EMPTY_RESPONSE", "チェック先から応答がありませんでした"),
+        ("ERR_SSL_PROTOCOL_ERROR", "暗号化接続の確立に失敗しました"),
+        (
+            "ERR_PROXY_CONNECTION_FAILED",
+            "ブラウザのプロキシ接続に失敗しました",
+        ),
+        (
+            "ERR_TUNNEL_CONNECTION_FAILED",
+            "プロキシ経由の接続に失敗しました",
+        ),
+        (
+            "ERR_CERT_AUTHORITY_INVALID",
+            "ブラウザがチェック先の証明書を信頼できませんでした",
+        ),
+        (
+            "ERR_CERT_DATE_INVALID",
+            "ブラウザが証明書の有効期間を確認できませんでした",
+        ),
+        (
+            "ERR_BLOCKED_BY_ADMINISTRATOR",
+            "管理ポリシーによって接続がブロックされました",
+        ),
+    ] {
+        if text
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|word| word == code)
+        {
+            return Some(Finding::unknown(format!(
+                "{reason}（{code}）。耐量子暗号の未対応を意味しません。手動確認をお試しください"
+            )));
+        }
+    }
+    None
+}
+
+#[cfg(any(windows, test))]
+fn headless_page_error(stderr: &str) -> Option<Finding> {
+    stderr.lines().find_map(|line| {
+        let (source, error) = line.split_once("Page load failed:")?;
+        if !source.contains("headless_command_handler.cc") {
+            return None;
+        }
+        page_load_error(error)
+    })
+}
+
+pub fn test(id: &str, consent: bool) -> Result<Finding, String> {
+    if !consent {
+        return Err("Cloudflareへの通信に同意してください".into());
+    }
+    if !automatic_supported(id) {
+        return Err("このブラウザ・OSは自動確認の対象外です。手動確認をご利用ください".into());
+    }
+    #[cfg(windows)]
+    {
+        let browser = BROWSERS
+            .iter()
+            .find(|b| b.id == id)
+            .ok_or("不明なブラウザです")?;
+        let path = location(browser).ok_or("ブラウザが見つかりません")?;
+        if matches!(id, "edge" | "firefox") {
+            remote::run(&path, super::tls::TRACE, id == "firefox", true)
+        } else {
+            run_isolated(&path, super::tls::TRACE, true)
+        }
+    }
+    #[cfg(not(windows))]
+    Err("自動確認は現在WindowsのChrome・Edge・Brave・Firefoxに対応しています".into())
+}
+
+#[cfg(windows)]
+fn run_isolated(
+    path: &std::path::Path,
+    destination: &str,
+    cloudflare: bool,
+) -> Result<Finding, String> {
+    let profile = PrivateProfile::create()?;
+    let profile_arg = format!("--user-data-dir={}", profile.path.display());
+    let output = security::run_browser(
+        &path.to_string_lossy(),
+        &[
+            "--headless",
+            "--dump-dom",
+            if path
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("msedge.exe"))
+            {
+                "--inprivate"
+            } else {
+                "--incognito"
+            },
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-sync",
+            "--disable-extensions",
+            "--disable-breakpad",
+            "--disable-crash-reporter",
+            "--metrics-recording-only",
+            "--disable-features=OptimizationHints,MediaRouter",
+            if cloudflare {
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE www.cloudflare.com"
+            } else {
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
+            },
+            "--timeout=15000",
+            &profile_arg,
+            destination,
+        ],
+    );
+    profile.cleanup()?;
+    let output = output?;
+    if output.stdout.trim().is_empty() {
+        if let Some(error) = headless_page_error(&output.stderr) {
+            return Ok(error);
+        }
+    }
+    if !output.success {
+        return Err("ブラウザの自動確認に失敗しました。手動確認をお試しください".into());
+    }
+    let result = parse_dom(&output.stdout);
+    Ok(result)
+}
+
+/// Offline GUI-parent regression probe; never compiled into release builds.
+#[cfg(all(windows, debug_assertions))]
+pub fn probe_local_fixture(id: &str) -> Result<Finding, String> {
+    if !automatic_supported(id) {
+        return Err("Unsupported local fixture browser".into());
+    }
+    let browser = BROWSERS
+        .iter()
+        .find(|b| b.id == id)
+        .ok_or("Unknown browser")?;
+    let path = location(browser).ok_or("Browser not installed")?;
+    run_isolated(&path, "data:text/plain,kex=X25519MLKEM768", false)
+}
+
+#[cfg(all(windows, debug_assertions))]
+pub fn probe_local_http(id: &str) -> Result<Finding, String> {
+    use std::io::{Read, Write};
+    if !automatic_supported(id) {
+        return Err("Unsupported local fixture browser".into());
+    }
+    let browser = BROWSERS
+        .iter()
+        .find(|b| b.id == id)
+        .ok_or("Unknown browser")?;
+    let path = location(browser).ok_or("Browser not installed")?;
+    let listener =
+        std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|_| "Fixture bind failed")?;
+    let port = listener
+        .local_addr()
+        .map_err(|_| "Fixture address failed")?
+        .port();
+    listener
+        .set_nonblocking(true)
+        .map_err(|_| "Fixture setup failed")?;
+    let server = std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(7) {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                let mut request = [0; 4096];
+                let count = stream.read(&mut request).unwrap_or(0);
+                if !request[..count].starts_with(b"GET /trace ") {
+                    continue;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(800));
+                let body = "kex=X25519MLKEM768\n";
+                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                return stream.write_all(response.as_bytes()).is_ok();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    });
+    let destination = format!("http://127.0.0.1:{port}/trace");
+    let result = if matches!(id, "edge" | "firefox") {
+        remote::run(&path, &destination, id == "firefox", false)
+    } else {
+        run_isolated(&path, &destination, false)
+    };
+    let served = server.join().map_err(|_| "Fixture worker failed")?;
+    let mut result = result?;
+    result.detail.push_str(if served {
+        "; localFixtureServed=true"
+    } else {
+        "; localFixtureServed=false"
+    });
+    Ok(result)
+}
+
+#[cfg(windows)]
+struct PrivateProfile {
+    root: std::path::PathBuf,
+    path: std::path::PathBuf,
+}
+
+#[cfg(windows)]
+impl PrivateProfile {
+    fn create() -> Result<Self, String> {
+        let root = crate::portable::temporary_directory()
+            .map_err(|_| "アプリ内の一時フォルダを使用できません")?
+            .canonicalize()
+            .map_err(|_| "一時フォルダを確認できません")?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "時刻を取得できません")?
+            .as_nanos();
+        let path = root.join(format!("browser-check-{}-{stamp}", std::process::id()));
+        std::fs::create_dir(&path).map_err(|_| "診断用の一時フォルダを作成できません")?;
+        Ok(Self { root, path })
+    }
+
+    fn cleanup(&self) -> Result<(), String> {
+        use std::os::windows::fs::MetadataExt;
+        for _ in 0..30 {
+            let meta = match std::fs::symlink_metadata(&self.path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                other => other.map_err(|_| {
+                    "診断用一時フォルダの削除に失敗しました。data/tmpを確認してください"
+                })?,
+            };
+            let resolved = self
+                .path
+                .canonicalize()
+                .map_err(|_| "一時フォルダを確認できません")?;
+            if meta.file_attributes() & 0x400 != 0 || resolved.parent() != Some(self.root.as_path())
+            {
+                return Err("一時フォルダの保存先が変化したため削除を中止しました".into());
+            }
+            if std::fs::remove_dir_all(&resolved).is_ok() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Err(
+            "診断用一時フォルダの削除に失敗しました。アプリ終了後にdata/tmpを確認してください"
+                .into(),
+        )
+    }
+}
+
+#[cfg(windows)]
+impl Drop for PrivateProfile {
+    fn drop(&mut self) {
+        let _ = self.cleanup();
+    }
+}
+
 pub fn open(id: &str, consent: bool) -> Result<(), String> {
     if !consent {
         return Err("Cloudflareへの通信に同意してください".into());
@@ -133,22 +459,130 @@ pub fn open(id: &str, consent: bool) -> Result<(), String> {
         false,
     )?;
     #[cfg(windows)]
-    let o = {
-        let literal = path.to_string_lossy().replace('\'', "''");
-        let script=format!("$ErrorActionPreference='Stop'; Start-Process -FilePath '{literal}' -ArgumentList 'https://www.cloudflare.com/cdn-cgi/trace'");
-        security::powershell(&script)?
-    };
+    {
+        // Browsers outlive this request. Do not capture their output or wait for
+        // them through the diagnostic runner: inherited pipes can stay open.
+        let mut child = std::process::Command::new(path)
+            .arg(super::tls::TRACE)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| {
+                "ブラウザを起動できませんでした。指定ブラウザで診断URLを手動で開いてください"
+            })?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = path;
         return Err("対象外のOSです".into());
     }
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     {
         if o.success {
             Ok(())
         } else {
             Err("ブラウザを開けませんでした。手動で診断URLを開いてください".into())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_check_requires_consent_and_supported_browser() {
+        assert!(test("chrome", false).is_err());
+        assert_eq!(automatic_supported("firefox"), cfg!(windows));
+        assert!(test("unknown", true).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires installed Chromium browsers; uses a local data page, not the network"]
+    fn installed_browsers_read_local_fixture() {
+        let mut checked = 0;
+        for browser in BROWSERS.iter().filter(|b| automatic_supported(b.id)) {
+            let Some(path) = location(browser) else {
+                continue;
+            };
+            let result = run_isolated(&path, "data:text/plain,kex=X25519MLKEM768", false).unwrap();
+            assert_eq!(
+                result.state,
+                crate::models::State::Confirmed,
+                "{}: {}",
+                browser.id,
+                result.detail
+            );
+            assert_eq!(result.algorithms, ["X25519MLKEM768"]);
+            checked += 1;
+        }
+        assert!(checked > 0, "No Chromium browsers installed");
+        let temp = crate::portable::temporary_directory().unwrap();
+        assert!(!std::fs::read_dir(temp).unwrap().any(|e| e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("browser-check-")));
+    }
+
+    #[test]
+    fn reads_only_a_single_trace_block() {
+        use crate::models::State;
+        let result =
+            parse_dom("<html><body><pre>ip=192.0.2.1\nkex=X25519MLKEM768\n</pre></body></html>");
+        assert_eq!(result.state, State::Confirmed);
+        assert!(!serde_json::to_string(&result)
+            .unwrap()
+            .contains("192.0.2.1"));
+        assert_eq!(parse_dom("<pre>kex=X25519</pre>").state, State::Classical);
+        for html in [
+            "<pre>kex=NEW</pre>",
+            "kex=X25519",
+            "<pre>kex=X25519\nkex=X25519MLKEM768</pre>",
+            "<pre>kex=X25519</pre><pre>kex=X25519</pre>",
+            "<pre><b>kex=X25519</b></pre>",
+        ] {
+            assert_eq!(parse_dom(html).state, State::Unknown);
+        }
+    }
+
+    #[test]
+    fn explains_acquisition_failures_without_exposing_page_contents() {
+        assert!(parse_dom("")
+            .detail
+            .contains("ページの内容が返されませんでした"));
+        assert!(parse_dom("Opening in existing browser session.")
+            .detail
+            .contains("起動中のブラウザ"));
+        let result = parse_dom("<html>ip=192.0.2.1 ERR_CERT_AUTHORITY_INVALID</html>");
+        assert_eq!(result.state, crate::models::State::Unknown);
+        assert!(result.detail.contains("証明書"));
+        assert!(!result.detail.contains("192.0.2.1"));
+        assert!(parse_dom(&"x".repeat(65537)).detail.contains("大きすぎる"));
+    }
+
+    #[test]
+    fn reads_only_headless_navigation_errors_without_exposing_stderr() {
+        let stderr = "[ERROR:headless_command_handler.cc:310] Page load failed: net::ERR_NAME_NOT_RESOLVED https://192.0.2.1/secret";
+        let finding = headless_page_error(stderr).unwrap();
+        assert_eq!(finding.state, crate::models::State::Unknown);
+        assert!(finding.detail.contains("名前解決"));
+        assert!(!finding.detail.contains("192.0.2.1"));
+        assert!(!finding.detail.contains("secret"));
+        assert!(headless_page_error("[ERROR:network.cc] ERR_NAME_NOT_RESOLVED").is_none());
+        assert!(
+            headless_page_error("[ERROR:network.cc] Page load failed: ERR_NAME_NOT_RESOLVED")
+                .is_none()
+        );
+        assert!(headless_page_error(
+            "[ERROR:headless_command_handler.cc] Page load failed: ERR_NAME_NOT_RESOLVED_NEW"
+        )
+        .is_none());
     }
 }

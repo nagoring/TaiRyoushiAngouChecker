@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn contained_directory(root: &Path, name: &str) -> io::Result<PathBuf> {
+pub(crate) fn contained_directory(root: &Path, name: &str) -> io::Result<PathBuf> {
     let path = root.join(name);
     match std::fs::symlink_metadata(&path) {
         Ok(meta) => {

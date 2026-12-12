@@ -1,6 +1,6 @@
 {
   "name": "quantum-check",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,9 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
+    "build:windows": "tauri build --target x86_64-pc-windows-msvc --no-bundle --features custom-protocol",
     "test": "npm run test:frontend && cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
     "check": "npm run build && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
-    "test:frontend": "tsc --target ES2022 --module ESNext --moduleResolution Bundler --outDir .test-dist src/services/trace.ts && node --test tests/trace.test.mjs"
+    "test:frontend": "tsc --target ES2022 --module ESNext --moduleResolution Bundler --outDir .test-dist src/services/trace.ts src/services/result.ts && node --test tests/trace.test.mjs tests/result.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0"

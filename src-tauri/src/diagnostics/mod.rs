@@ -3,7 +3,14 @@ pub mod macos;
 pub mod ssh;
 pub mod tls;
 pub mod windows;
-use crate::models::{Report, System};
+use crate::models::{DesktopReport, Report, System};
+pub fn diagnose_desktop() -> DesktopReport {
+    DesktopReport {
+        system: system(),
+        tls: tls::diagnose(),
+        browsers: browser::detect(),
+    }
+}
 pub fn diagnose(host: &str) -> Report {
     Report {
         system: system(),

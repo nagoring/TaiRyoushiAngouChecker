@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "diagnostics"
-description = "Fixed read-only diagnostics and explicit browser/SSH tests"
-commands.allow = ["diagnose", "test_schannel", "test_ssh", "open_browser_trace", "frontend_ready"]
+description = "Fixed read-only diagnostics and explicit browser/TLS tests"
+commands.allow = ["diagnose", "test_schannel", "open_browser_trace", "test_browser", "frontend_ready", "log_action"]

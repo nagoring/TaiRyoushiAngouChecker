@@ -1,4 +1,5 @@
 pub mod diagnostics;
+pub mod journal;
 pub mod models;
 pub mod portable;
 pub mod security;
@@ -6,10 +7,26 @@ pub mod security;
 mod app {
     use crate::{
         diagnostics,
-        models::{Finding, Report},
+        models::{DesktopReport, Finding},
     };
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    #[tauri::command]
+    fn log_action(
+        journal: tauri::State<'_, Result<Option<crate::journal::Journal>, String>>,
+        action: crate::journal::Action,
+        outcome: crate::journal::Outcome,
+        states: Vec<crate::models::State>,
+    ) -> Result<bool, String> {
+        match journal.inner() {
+            Ok(Some(journal)) => {
+                journal.record(action, outcome, states)?;
+                Ok(true)
+            }
+            Ok(None) => Ok(false),
+            Err(error) => Err(error.clone()),
+        }
+    }
     #[tauri::command]
     fn frontend_ready() {
         if std::env::var("QUANTUM_CHECK_MEASURE").as_deref() == Ok("1") {
@@ -38,11 +55,8 @@ mod app {
         .map_err(|_| "診断ワーカーが終了しました".to_string())?
     }
     #[tauri::command]
-    async fn diagnose(host: String) -> Result<Report, String> {
-        if !host.is_empty() {
-            crate::security::host(&host)?;
-        }
-        work(move || Ok(diagnostics::diagnose(&host))).await
+    async fn diagnose() -> Result<DesktopReport, String> {
+        work(|| Ok(diagnostics::diagnose_desktop())).await
     }
     #[tauri::command]
     async fn test_schannel(consent: bool) -> Result<Finding, String> {
@@ -52,12 +66,12 @@ mod app {
         work(diagnostics::tls::test_schannel).await
     }
     #[tauri::command]
-    async fn test_ssh(host: String, port: u16, consent: bool) -> Result<Finding, String> {
-        work(move || diagnostics::ssh::test(&host, port, consent)).await
-    }
-    #[tauri::command]
     async fn open_browser_trace(id: String, consent: bool) -> Result<(), String> {
         work(move || diagnostics::browser::open(&id, consent)).await
+    }
+    #[tauri::command]
+    async fn test_browser(id: String, consent: bool) -> Result<Finding, String> {
+        work(move || diagnostics::browser::test(&id, consent)).await
     }
     pub fn run() {
         START.get_or_init(std::time::Instant::now);
@@ -66,6 +80,14 @@ mod app {
                 #[cfg(windows)]
                 {
                     let data = crate::portable::prepare()?;
+                    use tauri::Manager;
+                    app.manage(
+                        crate::journal::Journal::create(&data)
+                            .map(Some)
+                            .map_err(|_| {
+                                "操作ログを初期化できません。data/logを確認してください".to_string()
+                            }),
+                    );
                     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("webview"));
                     std::env::set_var("TEMP", data.join("tmp"));
                     std::env::set_var("TMP", data.join("tmp"));
@@ -77,15 +99,19 @@ mod app {
                         .build()?;
                 }
                 #[cfg(not(windows))]
-                let _ = app;
+                {
+                    use tauri::Manager;
+                    app.manage(Ok::<Option<crate::journal::Journal>, String>(None));
+                }
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
                 diagnose,
                 test_schannel,
-                test_ssh,
                 open_browser_trace,
-                frontend_ready
+                test_browser,
+                frontend_ready,
+                log_action
             ])
             .build(tauri::generate_context!())
             .unwrap_or_else(|error| {

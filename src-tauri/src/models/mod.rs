@@ -71,3 +71,10 @@ pub struct Report {
     pub ssh: Diagnostic,
     pub browsers: Vec<Diagnostic>,
 }
+
+#[derive(Debug, Serialize)]
+pub struct DesktopReport {
+    pub system: System,
+    pub tls: Diagnostic,
+    pub browsers: Vec<Diagnostic>,
+}
