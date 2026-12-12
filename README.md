@@ -27,6 +27,8 @@ npm run tauri build -- --bundles dmg # macOS
 
 [利用ガイド](docs/USER_GUIDE.md) · [ビルド・配布](docs/BUILD.md) · [設計](docs/DESIGN.md) · [セキュリティ](docs/SECURITY.md) · [テスト](docs/TESTING.md) · [公式資料](docs/SOURCES.md) · [性能測定](docs/PERFORMANCE.md)
 
-設定変更・バックアップ・復元はPhase 4として未実装です。Windows / Intel Macの実機検証、配布用署名・公証は別途必要です。PQC鍵交換とPQC署名・証明書は別技術であり、PC全体の安全性は保証しません。
+設定変更・バックアップ・復元はPhase 4として未実装です。Windowsの実機検証、配布用署名・公証は別途必要です。PQC鍵交換とPQC署名・証明書は別技術であり、PC全体の安全性は保証しません。
 
-公開リポジトリ：[nagoring/TaiRyoushiAngouChecker](https://github.com/nagoring/TaiRyoushiAngouChecker)。Windows EXE・Apple Silicon DMG・Intel DMGは[GitHub Actions](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/workflows/build.yml)の成功した実行のArtifactsから取得できます（GitHubログイン必要、保存14日）。未署名・未公証です。
+公開リポジトリ：[nagoring/TaiRyoushiAngouChecker](https://github.com/nagoring/TaiRyoushiAngouChecker)。Windows x64 EXE・Apple Silicon DMGは[GitHub Actions](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/workflows/build.yml)の成功した実行のArtifactsから取得できます（GitHubログイン必要、保存14日）。未署名・未公証です。
+
+現在の配布対象はWindows x64とmacOS Apple Siliconです。Intel Mac向けビルドは対象外です。

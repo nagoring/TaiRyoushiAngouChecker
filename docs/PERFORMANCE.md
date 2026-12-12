@@ -13,7 +13,7 @@
 
 `scripts/measure.mjs`で新規プロセスを3回起動し、初回render後の固定IPC通知を受信するまでを計測。OSキャッシュが温まった状態の測定でありコールド起動を保証しない。外部通信や診断は実行していない。測定用プロセスだけを終了し、利用中のアプリには作用しない。
 
-RSSは本体プロセスのみ。WebKit補助プロセス、GPU、共有メモリを含むシステム全体の増分メモリではない。WebKit全体の帰属を含む計測、WindowsとIntel Macでの性能測定は未実施。GitHub Actionsの各OS成果物についても圧縮サイズを確認する。
+RSSは本体プロセスのみ。WebKit補助プロセス、GPU、共有メモリを含むシステム全体の増分メモリではない。WebKit全体の帰属を含む計測、Windowsの性能測定は未実施。Intel Macの配布は対象外。GitHub Actionsの各OS成果物についても圧縮サイズを確認する。
 
 ```sh
 node scripts/measure.mjs '/path/to/Quantum Check.app/Contents/MacOS/quantum-check'

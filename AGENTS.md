@@ -16,3 +16,5 @@ Tauri 2 / Vanilla TypeScript / Rust。UIは日本語。現在の対象はPhase 1
 ローカル環境で利用者からプロジェクトコンテキストの場所を指定された場合は、その指示に従う。
 
 利用者の指示：Finderを操作する必要がある場合は、その都度事前に許可を求める。CLIやGitHub Actionsによる開発・ビルドは続行してよい。
+
+配布対象：Windows x64 EXEとmacOS Apple Silicon DMGのみ。Intel向けのCI・配布は利用者の指示により省略する。
