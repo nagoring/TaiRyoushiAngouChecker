@@ -17,10 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Windows x64 EXE
+          - name: Windows x64 Portable ZIP
             os: windows-latest
             target: x86_64-pc-windows-msvc
-            bundle: nsis
+            bundle: portable
           - name: macOS Apple Silicon DMG
             os: macos-latest
             target: aarch64-apple-darwin
@@ -45,20 +45,36 @@ jobs:
       - run: npm test
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
-      - run: npm run tauri build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
+      - name: Build Windows portable executable
+        if: runner.os == 'Windows'
+        run: npm run tauri build -- --target ${{ matrix.target }} --no-bundle
+      - name: Verify Windows portable startup and storage
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/smoke-windows.ps1
+      - name: Package Windows portable ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/package-windows.ps1
+      - name: Build macOS DMG
+        if: runner.os == 'macOS'
+        run: npm run tauri build -- --target ${{ matrix.target }} --bundles dmg
+      - name: Collect macOS DMG
+        if: runner.os == 'macOS'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist-artifacts -Force | Out-Null
+          Copy-Item src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg dist-artifacts/
       - name: SHA-256
         shell: pwsh
         run: |
-          $files = @(Get-ChildItem src-tauri/target/${{ matrix.target }}/release/bundle -Recurse -File | Where-Object { $_.Extension -in '.dmg', '.exe' })
-          if ($files.Count -eq 0) { throw 'Installer output missing' }
+          $files = @(Get-ChildItem dist-artifacts -File | Where-Object { $_.Extension -in '.dmg', '.zip' })
+          if ($files.Count -eq 0) { throw 'Distribution output missing' }
           $lines = $files | ForEach-Object { $h = Get-FileHash $_.FullName -Algorithm SHA256; "$($h.Hash.ToLower())  $($_.Name)" }
-          $lines | Set-Content src-tauri/target/${{ matrix.target }}/release/bundle/SHA256SUMS.txt -Encoding utf8
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'dist-artifacts/SHA256SUMS.txt'), (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: quantum-check-${{ matrix.target }}-unsigned
           if-no-files-found: error
           retention-days: 14
-          path: |
-            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.dmg
-            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.exe
-            src-tauri/target/${{ matrix.target }}/release/bundle/SHA256SUMS.txt
+          path: dist-artifacts/*

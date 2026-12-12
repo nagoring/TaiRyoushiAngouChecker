@@ -1,5 +1,6 @@
 pub mod diagnostics;
 pub mod models;
+pub mod portable;
 pub mod security;
 #[cfg(feature = "desktop")]
 mod app {
@@ -61,6 +62,24 @@ mod app {
     pub fn run() {
         START.get_or_init(std::time::Instant::now);
         tauri::Builder::default()
+            .setup(|app| {
+                #[cfg(windows)]
+                {
+                    let data = crate::portable::prepare()?;
+                    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("webview"));
+                    std::env::set_var("TEMP", data.join("tmp"));
+                    std::env::set_var("TMP", data.join("tmp"));
+                    let config = app.config().app.windows.first().ok_or_else(|| {
+                        std::io::Error::other("Missing main window configuration")
+                    })?;
+                    tauri::WebviewWindowBuilder::from_config(app, config)?
+                        .data_directory(data.join("webview"))
+                        .build()?;
+                }
+                #[cfg(not(windows))]
+                let _ = app;
+                Ok(())
+            })
             .invoke_handler(tauri::generate_handler![
                 diagnose,
                 test_schannel,
@@ -69,7 +88,12 @@ mod app {
                 frontend_ready
             ])
             .build(tauri::generate_context!())
-            .expect("Quantum Check initialization failed")
+            .unwrap_or_else(|error| {
+                eprintln!("Quantum Check initialization failed: {error}");
+                #[cfg(windows)]
+                crate::portable::show_startup_error();
+                std::process::exit(1);
+            })
             .run(|_, event| {
                 if matches!(
                     event,

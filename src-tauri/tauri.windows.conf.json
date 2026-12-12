@@ -1,0 +1,23 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Quantum Check",
+        "width": 800,
+        "height": 650,
+        "minWidth": 560,
+        "minHeight": 480,
+        "create": false
+      }
+    ]
+  },
+  "bundle": {
+    "active": false,
+    "windows": {
+      "webviewInstallMode": {
+        "type": "skip"
+      }
+    }
+  }
+}

@@ -8,7 +8,7 @@ Tauriのローカルmainウィンドウだけに固定された4診断コマン�
 
 Rustの固定コマンドはOS標準絶対パスを使用（WindowsはSystemRootから構築）。ユーザー入力のSSHホストはASCIIホスト/IP形式のみ。引数として渡しシェルには展開しない。WindowsブラウザのファイルパスはPowerShell単一引用符内で引用符を二重化したリテラルとして使用する。PowerShellはNoProfile/NonInteractive、JSON・UTF-8で解析。
 
-SSH -GはInclude/Match等を検出したら評価を中止する。単純な設定のみメモリで検査後、ユーザー→システム順のスナップショットをcreate_newで一時作成して-Fで評価する。Unixでは0600、WindowsはユーザーTEMPの継承ACL。これにより検査後に元ファイルが変更されても評価対象は変わらない。通常終了時に削除する。異常終了では一時ファイルが残る場合がある（SSH設定情報のみ、秘密鍵は含まない）。
+SSH -GはInclude/Match等を検出したら評価を中止する。単純な設定のみメモリで検査後、ユーザー→システム順のスナップショットをcreate_newで一時作成して-Fで評価する。Unixでは0600、Windowsは実行ファイル隣のdata/tmpの継承ACL。これにより検査後に元ファイルが変更されても評価対象は変わらない。通常終了時に削除する。異常終了では一時ファイルが残る場合がある（SSH設定情報のみ、秘密鍵は含まない）。
 
 SSH実通信は-F /dev/null（Windows NUL）でユーザー設定、Match exec、Include、ProxyJump等を回避する。StrictHostKeyChecking=yes、UpdateHostKeys=no、VerifyHostKeyDNS=no、KnownHostsCommand=none。IdentityFile/CertificateFile/IdentityAgent=none、公開鍵・パスワード・対話・GSSAPI・ホストベース認証を無効化し、転送・TTY・リモートコマンドなし。NEWKEYS受信ログで直ちにkillする。OpenSSHのCLIを利用するため、スケジューリングによって資格情報を伴わないSSHのnone認証プローブが送信される可能性はあるが、資格情報による認証は行わず、コマンドやシェルを要求しない。known_hostsを登録・修復する機能はない。未知ホストや変更された鍵は判定不能とし、利用者が接続先管理者と指紋を別経路で確認する。
 
@@ -17,3 +17,5 @@ SSH実通信は-F /dev/null（Windows NUL）でユーザー設定、Match exec�
 制限：ローカル実行ファイルやOS環境変数が改ざんされたマシン、侵害済みOSは信頼境界外。Windowsポリシー検出は既知レジストリの検出であり管理状況全体を保証しない。リリース前にWindows実機・組織管理環境・古いmacOSで検証が必要。
 
 UI起動完了通知は固定の通知のみ。QUANTUM_CHECK_MEASURE=1で明示起動した場合だけ起動時間（ミリ秒）を標準出力に出す。ユーザーデータ・外部通信・ファイル書き込みは含まない。
+
+WindowsはポータブルZIPのみ。アプリからのレジストリ書き込み、インストール登録、関連付け、スタートアップ登録は行わない。WebView2プロファイルとキャッシュをdata/webview、一時ファイルと子プロセスのTEMP/TMPをdata/tmpに指定し、AppDataへの保存フォールバックを禁止する。data配下がリンク・ジャンクション・書き込み不可の場合は起動を中止する。OS自身の実行履歴や既存WebView2ランタイムの管理、ユーザー操作で開いた外部ブラウザのデータは本アプリの制御対象外。OS全体が一切レジストリを書かないという保証はしない。

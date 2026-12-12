@@ -17,10 +17,12 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 # macOS Apple Silicon
 npm run tauri build -- --target aarch64-apple-darwin --bundles dmg
 # WindowsのMSVC環境で実行
-npm run tauri build -- --target x86_64-pc-windows-msvc --bundles nsis
+npm run tauri build -- --target x86_64-pc-windows-msvc --no-bundle
+pwsh -File scripts/smoke-windows.ps1
+pwsh -File scripts/package-windows.ps1
 ```
 
-成果物はsrc-tauri/target/(target指定時はtarget名)/release/bundle/。WindowsはNSIS EXE、macOSはDMG。自動ビルドは.github/workflows/build.yml。GitHub Actionsの実行結果と成果物はリポジトリのActions画面で確認する。macOS 11以降を最小設定とし、旧OSの互換性は別途試験が必要。Intel Mac向け配布は利用者の指示により対象外。Windows ARM64はOS依存コードを分離済みだが配布ジョブ・実機試験は未対応。
+成果物はsrc-tauri/target/(target指定時はtarget名)/release/bundle/。Windowsはインストーラーを作らず、実行ファイルをポータブルZIPにする（dist-artifacts/）。macOSはDMG。自動ビルドは.github/workflows/build.yml。GitHub Actionsの実行結果と成果物はリポジトリのActions画面で確認する。macOS 11以降を最小設定とし、旧OSの互換性は別途試験が必要。Intel Mac向け配布は利用者の指示により対象外。Windows ARM64はOS依存コードを分離済みだが配布ジョブ・実機試験は未対応。
 
 ## 署名と公証
 
@@ -34,4 +36,6 @@ SHA-256はCIで成果物ごとに生成。手元ではmacOSの`shasum -a 256 <dm
 
 ## GitHub Actionsで入手する
 
-mainへのpush、Pull Request、Actions画面のRun workflowで2環境のビルドを実行する。Windows x64 EXE、macOS Apple Silicon DMGを環境別に作り、テスト・静的チェック後にSHA256SUMS.txtと一緒にArtifactsへアップロードする。保存期間は14日。署名・公証なしの成果物として明記する。ArtifactsをダウンロードするにはGitHubへのログインが必要。
+mainへのpush、Pull Request、Actions画面のRun workflowで2環境のビルドを実行する。Windows x64ポータブルZIP、macOS Apple Silicon DMGを環境別に作り、テスト・静的チェック後にSHA256SUMS.txtと一緒にArtifactsへアップロードする。保存期間は14日。署名・公証なしの成果物として明記する。ArtifactsをダウンロードするにはGitHubへのログインが必要。
+
+Windowsプラットフォーム設定はbundle.active=false、webviewInstallMode=skip。インストーラー・アンインストーラー・レジストリ登録処理は配布しない。CIは既存WebView2でGUIが起動すること、dataが実行ファイルの隣に作られること、AppDataへのフォールバックがないこと、既知のインストーラー登録キーが増えないことを確認する。ZIPには初期状態のdata案内だけを入れ、CIの実行時プロファイルは含めない。

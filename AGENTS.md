@@ -17,4 +17,6 @@ Tauri 2 / Vanilla TypeScript / Rust。UIは日本語。現在の対象はPhase 1
 
 利用者の指示：Finderを操作する必要がある場合は、その都度事前に許可を求める。CLIやGitHub Actionsによる開発・ビルドは続行してよい。
 
-配布対象：Windows x64 EXEとmacOS Apple Silicon DMGのみ。Intel向けのCI・配布は利用者の指示により省略する。
+配布対象：Windows x64ポータブルZIPとmacOS Apple Silicon DMGのみ。Intel向けのCI・配布は利用者の指示により省略する。
+
+Windows版はインストーラーを作らず、レジストリ書き込み・登録を行わない。アプリ自身が管理するデータは実行ファイル隣のdata内に限定する。AppDataやOSのTEMPへのフォールバック禁止。WebView2の自動インストール禁止。ZIPに実行時のプロファイルや一時ファイルを混入しない。将来の設定変更もこの要件を優先し、勝手にフォルダ外やレジストリへ書き込む機能を追加しない。

@@ -148,8 +148,9 @@ fn safe_config() -> Result<Snapshot, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| "時刻取得失敗")?
         .as_nanos();
-    let path =
-        std::env::temp_dir().join(format!("quantum-check-{}-{nonce}.conf", std::process::id()));
+    let path = crate::portable::temporary_directory()
+        .map_err(|_| "アプリ内の一時フォルダを使用できません")?
+        .join(format!("quantum-check-{}-{nonce}.conf", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

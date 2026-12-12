@@ -29,8 +29,10 @@ npm run tauri build -- --bundles dmg # macOS
 
 設定変更・バックアップ・復元はPhase 4として未実装です。Windowsの実機検証、配布用署名・公証は別途必要です。PQC鍵交換とPQC署名・証明書は別技術であり、PC全体の安全性は保証しません。
 
-最新版のインストーラーは[GitHub Releases](https://github.com/nagoring/TaiRyoushiAngouChecker/releases/latest)から直接ダウンロードできます。Windowsはx64-setup.exe、Mac Apple Siliconはaarch64.dmgを選んでください。
+最新版の配布ファイルは[GitHub Releases](https://github.com/nagoring/TaiRyoushiAngouChecker/releases/latest)から直接ダウンロードできます。Windowsはwindows-x64-portable.zip、Mac Apple Siliconはaarch64.dmgを選んでください。
 
-公開リポジトリ：[nagoring/TaiRyoushiAngouChecker](https://github.com/nagoring/TaiRyoushiAngouChecker)。Windows x64 EXE・Apple Silicon DMGは[GitHub Actions](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/workflows/build.yml)の成功した実行のArtifactsから取得できます（GitHubログイン必要、保存14日）。未署名・未公証です。
+公開リポジトリ：[nagoring/TaiRyoushiAngouChecker](https://github.com/nagoring/TaiRyoushiAngouChecker)。Windows x64ポータブルZIP・Apple Silicon DMGは[GitHub Actions](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/workflows/build.yml)の成功した実行のArtifactsから取得できます（GitHubログイン必要、保存14日）。未署名・未公証です。
 
 現在の配布対象はWindows x64とmacOS Apple Siliconです。Intel Mac向けビルドは対象外です。
+
+Windows版はZIPをすべて展開して `Quantum Check.exe` を実行します。インストール・レジストリ登録は行いません。アプリ自身の保存先は展開先の `data/webview` と `data/tmp` です。書き込めない場合は別フォルダへ退避せず起動を中止します。既存のWebView2 Runtimeを使用し、自動インストールしません。[詳細](docs/WINDOWS_PORTABLE.txt)

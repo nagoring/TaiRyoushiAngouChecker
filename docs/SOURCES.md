@@ -15,3 +15,5 @@
 |[Cloudflare trace](https://www.cloudflare.com/cdn-cgi/trace)|kexフィールドの存在を確認（調査ツールの通信は利用者のブラウザ実測として使用しない）。IP等は診断結果に取り込まない。フィールド欠落・未知値は判定不能。|
 |[macOS signing](https://v2.tauri.app/distribute/sign/macos/)|Developer ID署名・公証手順をBUILDに記載。|
 |[Windows signing](https://v2.tauri.app/distribute/sign/windows/)|証明書準備後の署名手順をBUILDに記載。|
+
+[Microsoft WebView2 user data folders](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder)（2026-12-12確認）：明示的なUDF保存先・書き込み権限が必要。Tauri 2.13.0のWebviewWindowBuilder::data_directoryの実装も参照し、Windowsでは実行ファイル隣のdata/webviewを指定する。

@@ -42,6 +42,9 @@ pub fn run(
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
+        let temp = crate::portable::temporary_directory()
+            .map_err(|_| "アプリ内の一時フォルダを使用できません")?;
+        command.env("TEMP", &temp).env("TMP", &temp);
     }
     let mut registry = CHILDREN
         .get_or_init(Default::default)

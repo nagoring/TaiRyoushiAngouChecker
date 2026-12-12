@@ -1,6 +1,6 @@
 [package]
 name = "quantum-check"
-version = "0.1.0"
+version = "0.1.1"
 description = "Read-only post-quantum key exchange diagnostics"
 authors = ["Quantum Check contributors"]
 license = "MIT"
