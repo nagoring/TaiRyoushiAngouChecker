@@ -6,7 +6,7 @@ export function setDiagnosticConnection(d: Diagnostic, finding: Finding): void {
     d.support = {
       state: 'supported',
       detail: d.id === 'tls'
-        ? 'Windows標準通信（Schannel）の実通信で、耐量子暗号の鍵交換を確認しました'
+        ? `${d.name}の実通信で、耐量子暗号の鍵交換を確認しました`
         : 'このブラウザの通信結果から、耐量子暗号の鍵交換への対応を確認しました',
       algorithms: [...finding.algorithms],
     };

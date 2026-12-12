@@ -26,9 +26,11 @@ Windows配布用EXEは `src-tauri/target/x86_64-pc-windows-msvc/release/quantum-
 
 成果物はsrc-tauri/target/(target指定時はtarget名)/release/bundle/。Windowsはインストーラーを作らず、実行ファイルをポータブルZIPにする（dist-artifacts/）。macOSはDMG。自動ビルドは.github/workflows/build.yml。GitHub Actionsの実行結果と成果物はリポジトリのActions画面で確認する。macOS 11以降を最小設定とし、旧OSの互換性は別途試験が必要。Intel Mac向け配布は利用者の指示により対象外。Windows ARM64はOS依存コードを分離済みだが配布ジョブ・実機試験は未対応。
 
+macOSのURLSessionブリッジはビルド時にApple Command Line Toolsのclangとarで静的リンクします。追加ランタイムや利用者環境でのコンパイルは不要です。
+
 ## 署名と公証
 
-現在は配布用Developer ID署名・公証とWindowsコード署名を行っていない。CIの成果物名もunsigned。Apple Silicon上ではビルドツールのローカルad-hoc署名が付く場合があるが、配布用署名ではない。Gatekeeper/SIPを無効化する案内はしない。
+現在は配布用Developer ID署名・公証とWindowsコード署名を行っていない。CIの成果物名もunsigned。macOSはアプリ全体をad-hoc署名し、CIでcodesign --verify --deep --strictを確認する。これは配布用Developer ID署名・公証ではなく、ダウンロード後はGatekeeperでブロックされる場合がある。Gatekeeper/SIPを無効化する案内はしない。
 
 Apple Developer ProgramのDeveloper ID Application証明書を用意し、Tauri公式手順に従ってAPPLE_CERTIFICATE（base64 p12）、APPLE_CERTIFICATE_PASSWORD、APPLE_SIGNING_IDENTITYをCI Secretsに設定する。公証用のApp Store Connect APIキー（APPLE_API_ISSUER、APPLE_API_KEY、APPLE_API_KEY_PATH）または公式のApple ID方式を選ぶ。秘密値をリポジトリに入れない。ビルド後codesign --verify --deep --strict、spctl --assess、xcrun stapler validateで検証し、成功した成果物だけを署名・公証済みと呼ぶ。
 

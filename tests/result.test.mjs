@@ -32,7 +32,7 @@ test('a failed check is described as a check failure', () => {
 test('successful Schannel connection updates support evidence without inventing configuration evidence', () => {
   const configuration = { state: 'unknown', detail: '設定情報の取得失敗', algorithms: [] };
   const report = {
-    id: 'tls', ...diagnostic('untested'), configuration,
+    id: 'tls', name: 'Windows標準TLS / Schannel', ...diagnostic('untested'), configuration,
   };
   const finding = { state: 'confirmed', detail: 'PQCハイブリッド通信確認済み', algorithms: ['X25519MLKEM768'] };
   setDiagnosticConnection(report, finding);
@@ -61,4 +61,13 @@ test('a new failed or classical check is not masked by earlier success', () => {
     assert.equal(resultSummary(report).state, state);
     assert.notEqual(resultSummary(report).label, '耐量子暗号での通信を確認済');
   }
+});
+
+test('URLSession evidence remains separate from Schannel and OS-wide configuration', () => {
+  const report = { id: 'tls', name: 'macOS標準TLS / URLSession', ...diagnostic('untested') };
+  const configuration = report.configuration;
+  setDiagnosticConnection(report, { state: 'confirmed', detail: '', algorithms: ['X25519MLKEM768'] });
+  assert.match(report.support.detail, /URLSession.*実通信/);
+  assert.doesNotMatch(report.support.detail, /Windows|Schannel/);
+  assert.equal(report.configuration, configuration);
 });

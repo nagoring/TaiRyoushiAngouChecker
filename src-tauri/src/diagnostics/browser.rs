@@ -2,8 +2,10 @@ use crate::{
     models::{Diagnostic, Finding},
     security,
 };
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod remote;
+#[cfg(target_os = "macos")]
+mod safari;
 struct Browser {
     id: &'static str,
     name: &'static str,
@@ -115,7 +117,9 @@ pub fn detect() -> Vec<Diagnostic> {
         let mut d=Diagnostic::new(b.id,b.name); d.version=version(&p);
         d.support=Finding::unknown("バージョンだけではPQC対応を断定しません。ブラウザで実通信を確認してください");
         d.configuration=Finding::unknown("プロファイル・組織ポリシーを変更せず、設定状況の自動判定は行いません");
-        d.notes.push(if automatic_supported(b.id) {
+        d.notes.push(if b.id == "safari" {
+            "Safariの自動確認には開発者設定の「リモートオートメーションを許可」が必要です。アプリは設定を変更しません。無効な場合は手動確認をご利用ください"
+        } else if automatic_supported(b.id) {
             "Cloudflareのチェッカーを使い、このブラウザの一時環境で鍵交換方式を自動確認します。コピーや入力は不要です"
         } else {
             "手動確認では、このブラウザで開いたCloudflareページのkex行を入力してください。他アプリの結果とは区別します"
@@ -124,7 +128,9 @@ pub fn detect() -> Vec<Diagnostic> {
 }
 
 pub fn automatic_supported(id: &str) -> bool {
-    cfg!(windows) && matches!(id, "chrome" | "edge" | "brave" | "firefox")
+    (cfg!(any(windows, target_os = "macos"))
+        && matches!(id, "chrome" | "edge" | "brave" | "firefox"))
+        || (cfg!(target_os = "macos") && id == "safari")
 }
 
 pub fn parse_dom(html: &str) -> Finding {
@@ -256,7 +262,31 @@ pub fn test(id: &str, consent: bool) -> Result<Finding, String> {
             run_isolated(&path, super::tls::TRACE, true)
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        if id == "safari" {
+            return safari::run();
+        }
+        let browser = BROWSERS
+            .iter()
+            .find(|b| b.id == id)
+            .ok_or("不明なブラウザです")?;
+        let bundle = location(browser).ok_or("ブラウザが見つかりません")?;
+        let executable = match id {
+            "chrome" => "Google Chrome",
+            "edge" => "Microsoft Edge",
+            "brave" => "Brave Browser",
+            "firefox" => "firefox",
+            _ => return Err("自動確認の対象外です".into()),
+        };
+        remote::run(
+            &bundle.join("Contents/MacOS").join(executable),
+            super::tls::TRACE,
+            id == "firefox",
+            true,
+        )
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     Err("自動確認は現在WindowsのChrome・Edge・Brave・Firefoxに対応しています".into())
 }
 
@@ -318,7 +348,7 @@ fn run_isolated(
 /// Offline GUI-parent regression probe; never compiled into release builds.
 #[cfg(all(windows, debug_assertions))]
 pub fn probe_local_fixture(id: &str) -> Result<Finding, String> {
-    if !automatic_supported(id) {
+    if !matches!(id, "chrome" | "edge" | "brave" | "firefox") || !automatic_supported(id) {
         return Err("Unsupported local fixture browser".into());
     }
     let browser = BROWSERS
@@ -329,10 +359,10 @@ pub fn probe_local_fixture(id: &str) -> Result<Finding, String> {
     run_isolated(&path, "data:text/plain,kex=X25519MLKEM768", false)
 }
 
-#[cfg(all(windows, debug_assertions))]
+#[cfg(all(any(windows, target_os = "macos"), any(debug_assertions, test)))]
 pub fn probe_local_http(id: &str) -> Result<Finding, String> {
     use std::io::{Read, Write};
-    if !automatic_supported(id) {
+    if !matches!(id, "chrome" | "edge" | "brave" | "firefox") || !automatic_supported(id) {
         return Err("Unsupported local fixture browser".into());
     }
     let browser = BROWSERS
@@ -340,6 +370,13 @@ pub fn probe_local_http(id: &str) -> Result<Finding, String> {
         .find(|b| b.id == id)
         .ok_or("Unknown browser")?;
     let path = location(browser).ok_or("Browser not installed")?;
+    #[cfg(target_os = "macos")]
+    let path = path.join("Contents/MacOS").join(match id {
+        "chrome" => "Google Chrome",
+        "edge" => "Microsoft Edge",
+        "brave" => "Brave Browser",
+        _ => "firefox",
+    });
     let listener =
         std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|_| "Fixture bind failed")?;
     let port = listener
@@ -369,11 +406,14 @@ pub fn probe_local_http(id: &str) -> Result<Finding, String> {
         false
     });
     let destination = format!("http://127.0.0.1:{port}/trace");
+    #[cfg(windows)]
     let result = if matches!(id, "edge" | "firefox") {
         remote::run(&path, &destination, id == "firefox", false)
     } else {
         run_isolated(&path, &destination, false)
     };
+    #[cfg(target_os = "macos")]
+    let result = remote::run(&path, &destination, id == "firefox", false);
     let served = server.join().map_err(|_| "Fixture worker failed")?;
     let mut result = result?;
     result.detail.push_str(if served {
@@ -384,17 +424,22 @@ pub fn probe_local_http(id: &str) -> Result<Finding, String> {
     Ok(result)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 struct PrivateProfile {
     root: std::path::PathBuf,
     path: std::path::PathBuf,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl PrivateProfile {
     fn create() -> Result<Self, String> {
+        #[cfg(windows)]
         let root = crate::portable::temporary_directory()
             .map_err(|_| "アプリ内の一時フォルダを使用できません")?
+            .canonicalize()
+            .map_err(|_| "一時フォルダを確認できません")?;
+        #[cfg(target_os = "macos")]
+        let root = std::env::temp_dir()
             .canonicalize()
             .map_err(|_| "一時フォルダを確認できません")?;
         let stamp = std::time::SystemTime::now()
@@ -402,25 +447,37 @@ impl PrivateProfile {
             .map_err(|_| "時刻を取得できません")?
             .as_nanos();
         let path = root.join(format!("browser-check-{}-{stamp}", std::process::id()));
-        std::fs::create_dir(&path).map_err(|_| "診断用の一時フォルダを作成できません")?;
+        let builder = std::fs::DirBuilder::new();
+        #[cfg(target_os = "macos")]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
+            builder.mode(0o700);
+            builder
+        };
+        builder
+            .create(&path)
+            .map_err(|_| "診断用の一時フォルダを作成できません")?;
         Ok(Self { root, path })
     }
 
     fn cleanup(&self) -> Result<(), String> {
+        #[cfg(windows)]
         use std::os::windows::fs::MetadataExt;
         for _ in 0..30 {
             let meta = match std::fs::symlink_metadata(&self.path) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                other => other.map_err(|_| {
-                    "診断用一時フォルダの削除に失敗しました。data/tmpを確認してください"
-                })?,
+                other => other.map_err(|_| "診断用一時フォルダの削除に失敗しました")?,
             };
             let resolved = self
                 .path
                 .canonicalize()
                 .map_err(|_| "一時フォルダを確認できません")?;
-            if meta.file_attributes() & 0x400 != 0 || resolved.parent() != Some(self.root.as_path())
-            {
+            #[cfg(windows)]
+            let linked = meta.file_attributes() & 0x400 != 0;
+            #[cfg(target_os = "macos")]
+            let linked = meta.file_type().is_symlink();
+            if linked || resolved.parent() != Some(self.root.as_path()) {
                 return Err("一時フォルダの保存先が変化したため削除を中止しました".into());
             }
             if std::fs::remove_dir_all(&resolved).is_ok() {
@@ -428,14 +485,11 @@ impl PrivateProfile {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        Err(
-            "診断用一時フォルダの削除に失敗しました。アプリ終了後にdata/tmpを確認してください"
-                .into(),
-        )
+        Err("診断用一時フォルダの削除に失敗しました。アプリを終了してから再試行してください".into())
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl Drop for PrivateProfile {
     fn drop(&mut self) {
         let _ = self.cleanup();
@@ -498,8 +552,66 @@ mod tests {
     #[test]
     fn automatic_check_requires_consent_and_supported_browser() {
         assert!(test("chrome", false).is_err());
-        assert_eq!(automatic_supported("firefox"), cfg!(windows));
+        assert_eq!(
+            automatic_supported("firefox"),
+            cfg!(any(windows, target_os = "macos"))
+        );
+        assert_eq!(automatic_supported("safari"), cfg!(target_os = "macos"));
         assert!(test("unknown", true).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn private_profile_is_private_and_refuses_replaced_symlink() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let profile = PrivateProfile::create().unwrap();
+        assert_eq!(
+            std::fs::metadata(&profile.path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        let target = profile
+            .root
+            .join(format!("qc-profile-test-{}", std::process::id()));
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep"), "fixture").unwrap();
+        std::fs::remove_dir(&profile.path).unwrap();
+        symlink(&target, &profile.path).unwrap();
+        assert!(profile.cleanup().is_err());
+        assert!(target.join("keep").exists());
+        std::fs::remove_file(&profile.path).unwrap();
+        std::fs::create_dir(&profile.path).unwrap();
+        profile.cleanup().unwrap();
+        assert!(!profile.path.exists());
+        std::fs::remove_dir_all(target).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires installed browsers and local loopback access; no external network"]
+    fn mac_browsers_read_local_fixture() {
+        let mut checked = 0;
+        for id in ["chrome", "edge", "brave", "firefox"] {
+            let browser = BROWSERS.iter().find(|b| b.id == id).unwrap();
+            if location(browser).is_none() {
+                continue;
+            }
+            let result = probe_local_http(id).unwrap();
+            eprintln!("local fixture passed: {id}");
+            assert_eq!(
+                result.state,
+                crate::models::State::Confirmed,
+                "{id}: {}",
+                result.detail
+            );
+            assert_eq!(result.algorithms, ["X25519MLKEM768"]);
+            assert!(result.detail.contains("localFixtureServed=true"));
+            checked += 1;
+        }
+        assert!(checked > 0, "No supported browsers installed");
     }
 
     #[cfg(windows)]

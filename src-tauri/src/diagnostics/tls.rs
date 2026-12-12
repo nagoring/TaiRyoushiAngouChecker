@@ -131,12 +131,12 @@ pub fn diagnose() -> Diagnostic {
     }
     #[cfg(not(windows))]
     {
-        let mut d = Diagnostic::new("tls", "macOS標準TLS");
+        let mut d = Diagnostic::new("tls", "macOS標準TLS / URLSession");
         d.support = Finding::unknown(
             "公開されたOS全体のグループ列挙機能を利用できないため、実機のPQC対応を断定できません",
         );
         d.configuration=Finding::unknown("AppleのURLSession / Network.frameworkと従来のTLS APIは別です。OS全体の設定変更は提供しません");
-        d.connection=Finding::new(State::NotApplicable,"この版ではmacOS標準TLSの直接通信診断は対象外。Safariの結果はSafariとして確認してください",vec![]);
+        d.notes.push("通信チェックはURLSessionの一時セッションを使用します。Safariや他のAPI・アプリ全体の結果ではありません".into());
         d.notes.push("AppleはmacOS 26の推奨APIでPQC TLSを案内していますが、本アプリはバージョンのみで対応判定しません".into());
         d
     }
@@ -180,9 +180,30 @@ pub fn test_schannel() -> Result<Finding, String> {
         }
         Ok(parse_trace(&o.stdout))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        Err("Windowsでのみ利用できます".into())
+        unsafe extern "C" {
+            fn qc_urlsession_trace(output: *mut std::ffi::c_char, capacity: usize) -> i32;
+        }
+        let mut buffer = [0u8; 1024];
+        // Native code writes at most capacity bytes and returns only the kex line.
+        let status = unsafe { qc_urlsession_trace(buffer.as_mut_ptr().cast(), buffer.len()) };
+        match status {
+            0 => {
+                let end = buffer.iter().position(|b| *b == 0).ok_or("URLSessionの応答形式が不明です")?;
+                let trace = std::str::from_utf8(&buffer[..end]).map_err(|_| "URLSessionの応答形式が不明です")?;
+                let mut finding = parse_trace(trace);
+                finding.detail = format!("URLSession（一時セッション）の実通信：{}。OS全体やSafariの判定ではありません", finding.detail);
+                Ok(finding)
+            }
+            2 => Err("URLSession通信がタイムアウトしました。ネットワークを確認してください".into()),
+            3 => Ok(Finding::unknown("URLSessionの通信結果に有効なkexがありません。非対応とは断定できません")),
+            _ => Err("URLSession通信に失敗しました。接続先・証明書・プロキシ・認証要求を確認してください".into()),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Err("このOSの標準通信チェックは対象外です".into())
     }
 }
 #[cfg(test)]

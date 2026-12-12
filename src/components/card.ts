@@ -34,7 +34,7 @@ export function card(d: Diagnostic, kind: 'tls' | 'browser', canCheck = false): 
     ${result(d)}
     ${action ? `<button data-action="${action}" data-id="${escape(d.id)}">チェックする</button>` : ''}</div>
     <details><summary>詳細</summary>${diagnosticDetails(d)}
-    ${kind === 'tls' && canCheck ? `<details class="windows-guide" open><summary>Windowsの暗号設定を変更する方法（手動）</summary><div class="guide-content">${windowsSettingsGuide(d)}</div></details>` : ''}
+    ${kind === 'tls' && d.name.includes('Schannel') ? `<details class="windows-guide" open><summary>Windowsの暗号設定を変更する方法（手動）</summary><div class="guide-content">${windowsSettingsGuide(d)}</div></details>` : ''}
     ${kind !== 'browser' ? `<p>設定情報の再取得では、外部通信のチェックは行いません。</p><button data-action="individual" data-id="${escape(d.id)}">設定情報を再取得する</button>` : ''}</details>
   </article>`;
 }

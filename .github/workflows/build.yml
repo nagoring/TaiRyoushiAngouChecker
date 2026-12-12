@@ -59,6 +59,12 @@ jobs:
       - name: Build macOS DMG
         if: runner.os == 'macOS'
         run: npm run tauri build -- --target ${{ matrix.target }} --bundles dmg
+      - name: Verify macOS bundle signature and native parser
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "src-tauri/target/${{ matrix.target }}/release/bundle/macos/Quantum Check.app"
+          xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation -framework Security src-tauri/native/tls-test.m -o /tmp/quantum-check-native-test
+          /tmp/quantum-check-native-test
       - name: Collect macOS DMG
         if: runner.os == 'macOS'
         shell: pwsh

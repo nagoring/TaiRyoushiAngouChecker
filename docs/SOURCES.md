@@ -24,3 +24,9 @@
 [Mozilla WebDriver BiDi接続](https://developer.mozilla.org/en-US/docs/Web/WebDriver/How_to/Create_BiDi_connection)（2026-12-13確認）：Firefoxの専用プロファイルをremote-debugging-port付きで起動し、ループバックの/sessionへ接続する。[script.evaluate](https://developer.mozilla.org/en-US/docs/Web/WebDriver/Reference/BiDi/Modules/script/evaluate)で診断ページのkex行のみ取得する。
 
 [CDP Page.navigate](https://chromedevtools.github.io/devtools-protocol/tot/Page/)（2026-12-13確認）：Edgeの専用プロファイルで固定診断先へ移動し、Runtime.evaluateで読み込み完了後のkex行だけを取得する。普段のEdgeのタブやプロファイルには接続しない。
+
+[Apple URLSession](https://developer.apple.com/documentation/foundation/urlsession)（2026-12-13確認）：macOS標準通信はephemeralセッションで検査し、Cookie・資格情報ストア・キャッシュを無効化する。SafariやOS全体の対応根拠と混同しない。
+
+[Enable WebDriver on macOS](https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver) / [Safari WebDriver](https://developer.apple.com/documentation/webkit/testing-with-webdriver-in-safari)（2026-12-13確認）：Safariは利用者がリモートオートメーションを有効化済みの場合のみ専用セッションで自動確認し、開始できなければ手動確認へ誘導する。アプリから有効化しない。
+
+[URLSession authentication challenge delegate](https://developer.apple.com/documentation/foundation/urlsessiontaskdelegate/urlsession%28_%3Atask%3Adidreceive%3Acompletionhandler%3A%29?language=objc)（2026-12-13確認）：セッション用認証ハンドラーを実装していない場合、クライアント証明書等もタスク用ハンドラーへ渡される。診断ではサーバー証明書の既定検証以外の認証要求を拒否する。

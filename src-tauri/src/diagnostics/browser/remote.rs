@@ -165,6 +165,14 @@ pub(super) fn run(
             "about:blank",
         ]
     };
+    #[cfg(target_os = "macos")]
+    let args = {
+        let mut args = args;
+        if !firefox {
+            args.push("--use-mock-keychain");
+        }
+        args
+    };
     drop(listener);
     let browser = BrowserSession::start(path, &args)?;
     let deadline = Instant::now() + Duration::from_secs(25);

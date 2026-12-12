@@ -11,22 +11,23 @@ let busy = false;
 let statusMessage = '';
 let statusError = false;
 const root = document.querySelector<HTMLDivElement>('#app')!;
-const automatic = (id: string): boolean => report?.system.os === 'Windows' && ['chrome', 'edge', 'brave', 'firefox'].includes(id);
+const manualFallback = new Set<string>();
+const automatic = (id: string): boolean => !manualFallback.has(id) && ['Windows', 'macOS'].includes(report?.system.os ?? '') && (['chrome', 'edge', 'brave', 'firefox'].includes(id) || (report?.system.os === 'macOS' && id === 'safari'));
 
 function render(): void {
   const all = report ? [report.tls, ...report.browsers] : [];
   const confirmed = all.filter(d => d.connection.state === 'confirmed').length;
-  root.innerHTML = `<header><div><h1>Quantum Check</h1><p>このPCの暗号通信を確認するツール</p></div><span class="readonly">設定変更なし · v0.1.2</span></header>
+  root.innerHTML = `<header><div><h1>Quantum Check</h1><p>このPCの暗号通信を確認するツール</p></div><span class="readonly">設定変更なし · v0.1.3</span></header>
   <main><h2>このPCの通信を調べる</h2>
   <p class="intro">このPCやブラウザが、量子コンピューターに備えた「耐量子暗号」に対応しているかを調べます。</p>
   ${!desktop ? '<p class="notice">表示プレビューです。PCの検査はデスクトップアプリで実行してください。</p>' : ''}
-  <section class="start-box" aria-label="確認の手順"><ol><li><strong>PC情報確認</strong> — OSとインストール済みブラウザを確認します。外部通信はしません。</li><li><strong>通信を確認する</strong> — 普段使うブラウザからチェックしてください。Windows標準通信は別に確認できます。通信先を確認してから開始します。</li></ol><button id="diagnose" class="primary" ${busy || !desktop ? 'disabled' : ''}>${busy ? '確認しています…' : 'PC情報確認'}</button></section>
+  <section class="start-box" aria-label="確認の手順"><ol><li><strong>PC情報確認</strong> — OSとインストール済みブラウザを確認します。外部通信はしません。</li><li><strong>通信を確認する</strong> — 普段使うブラウザからチェックしてください。OS標準通信は別に確認できます。通信先を確認してから開始します。</li></ol><button id="diagnose" class="primary" ${busy || !desktop ? 'disabled' : ''}>${busy ? '確認しています…' : 'PC情報確認'}</button></section>
   <div id="message" class="${statusMessage ? statusError ? 'message error' : 'message' : ''}" role="status" aria-live="polite">${escape(statusMessage)}</div>
   ${report ? `<section class="overview"><h3>${confirmed ? `${confirmed}項目で耐量子暗号対応を確認しました` : 'PCの情報を確認しました'}</h3><p>${confirmed ? '結果は検査した接続・環境についてのものです。' : '次は、下の「通信を確認する」から実際の通信を調べてください。'}「確認できません」は非対応や危険という意味ではありません。</p></section>
   <div class="system-bar"><span>${escape(`${report.system.os} ${report.system.version} · ${report.system.arch}`)}</span><span>確認日時：${escape(lastDate)}</span></div>
   <section class="section"><div class="section-heading"><h2>2. ブラウザの通信を確認する</h2><p>Cloudflareのチェッカーを使います。ブラウザを選んでチェックしてください。</p></div>${report.browsers.length ? browserTable(report.browsers) : '<p class="empty">対応するブラウザが標準のインストール先に見つかりませんでした。</p>'}</section>
-  <section class="section"><div class="section-heading"><h2>OSの標準通信</h2><p>ブラウザとは別に、OS標準の通信機能を調べます。</p></div>${card(report.tls, 'tls', report.system.os === 'Windows')}</section>` : ''}
-  <details class="help"><summary>結果の見方（詳細）</summary><p>「耐量子暗号が有効・通信は未確認」は、Windowsの設定一覧で有効な方式を確認した状態です。「耐量子暗号での通信を確認済」は、実際の通信で耐量子暗号の鍵交換を確認した状態です。ブラウザとWindows標準通信の結果は別々です。従来方式で通信しただけでは、アプリ自体が未対応とは断定できません。PC全体や電子署名・証明書の安全性を保証する検査ではありません。</p></details>
+  <section class="section"><div class="section-heading"><h2>OSの標準通信</h2><p>ブラウザとは別に、OS標準の通信機能を調べます。</p></div>${card(report.tls, 'tls', ['Windows', 'macOS'].includes(report.system.os))}</section>` : ''}
+  <details class="help"><summary>結果の見方（詳細）</summary><p>「耐量子暗号が有効・通信は未確認」は、Windowsの設定一覧で有効な方式を確認した状態です。「耐量子暗号での通信を確認済」は、実際の通信で耐量子暗号の鍵交換を確認した状態です。ブラウザとOS標準通信の結果は別々です。従来方式で通信しただけでは、アプリ自体が未対応とは断定できません。PC全体や電子署名・証明書の安全性を保証する検査ではありません。</p></details>
   <footer><button id="recommend">結果が気になったら</button><button id="copy" ${report ? '' : 'disabled'}>結果をコピーする</button><p>PCの設定は変更しません。診断結果を外部送信する機能はありません。</p><details class="journal"><summary id="journal-summary">${logStatus.includes('失敗') ? '操作ログの保存に失敗しています' : '操作ログについて'}</summary><p id="log-status" role="status">${escape(logStatus)}</p></details></footer></main><dialog id="dialog" aria-labelledby="dialog-title"></dialog>`;
   bind();
 }
@@ -72,6 +73,8 @@ function browserDialog(id: string): void {
   if (!d) return;
   const canAuto = automatic(id);
   const dialog = show(`<h2 id="dialog-title">${escape(d.name)}をチェック</h2>${destination}
+    ${id === 'safari' && manualFallback.has(id) ? `<p>${escape(d.connection.detail)}</p>` : ''}
+    ${id === 'safari' ? '<p>Safariの自動確認には、Safariの開発者設定で「リモートオートメーションを許可」を有効にしておく必要があります。アプリは設定を変更しません。未設定なら下の手動確認をご利用ください。</p>' : ''}
     ${canAuto ? '<button id="auto-browser" class="primary">チェックを開始する</button>' : '<p>このブラウザは手動で確認します。</p>'}
     <p class="progress" id="dialog-message" role="status" aria-live="polite"></p>
     <details ${canAuto ? '' : 'open'}><summary>手動で確認する</summary><ol><li>下のボタンでチェックページを開きます。</li><li>ページをすべてコピーして、下の欄に貼り付けます。</li></ol><button id="open-browser">${escape(d.name)}でページを開く</button><label>コピーしたページの内容<textarea id="trace" placeholder="ここに貼り付けてください" maxlength="65536" rows="4"></textarea></label><button id="import-trace">${escape(d.name)}の結果として確認する</button></details>`);
@@ -84,9 +87,10 @@ function browserDialog(id: string): void {
         message(`${d.name}のチェックが終わりました。`);
       } catch (e) {
         updateBrowser(d, { state: 'error', detail: String(e), algorithms: [] });
+        if (id === 'safari') manualFallback.add(id);
         message(`${d.name}のチェックに失敗しました。「詳細」を確認してください。`, true);
       }
-    });
+    }).then(() => { if (id === 'safari' && manualFallback.has(id)) browserDialog(id); });
   });
   const open = dialog.querySelector<HTMLButtonElement>('#open-browser')!;
   open.addEventListener('click', async () => {
@@ -108,7 +112,7 @@ function browserDialog(id: string): void {
   });
 }
 function tlsDialog(): void {
-  const dialog = show(`<h2 id="dialog-title">Windows標準の通信をチェック</h2>${destination}<button id="run-tls" class="primary">チェックを開始する</button><p id="dialog-message" role="status"></p>`);
+  const dialog = show(`<h2 id="dialog-title">${escape(report?.system.os ?? 'OS')}標準の通信をチェック</h2>${destination}<button id="run-tls" class="primary">チェックを開始する</button><p id="dialog-message" role="status"></p>`);
   dialog.querySelector('#run-tls')!.addEventListener('click', () => {
     dialog.querySelector('#dialog-message')!.textContent = 'チェックしています…';
     void task(async () => {
@@ -141,7 +145,7 @@ function bind(): void {
   document.querySelector('#recommend')!.addEventListener('click', () => show('<h2 id="dialog-title">結果が気になったら</h2><p>まずはOSとブラウザを、それぞれの公式の更新機能で最新にしてください。会社や学校のPCでは管理者に相談してください。</p><p>「従来の方式で通信」の場合、接続先やVPN・プロキシの影響も考えられます。PQCを使っていないという結果だけで、PCが危険とは判断しません。</p><p>「確認できません」の場合は、各項目に表示された理由を確認してください。このツールが設定を自動変更することはありません。</p>'));
   document.querySelector('#copy')!.addEventListener('click', () => {
     if (!report) return;
-    const text = JSON.stringify({ app: 'Quantum Check 0.1.2', diagnosedAt: lastDate, scope: '鍵交換の検査。PC全体・署名・証明書の保証ではありません。ブラウザの自動確認は一時環境、手動確認はユーザー入力です。', ...report }, null, 2);
+    const text = JSON.stringify({ app: 'Quantum Check 0.1.3', diagnosedAt: lastDate, scope: '鍵交換の検査。PC全体・署名・証明書の保証ではありません。ブラウザの自動確認は一時環境、手動確認はユーザー入力です。', ...report }, null, 2);
     const dialog = show(`<h2 id="dialog-title">確認した結果</h2><p>IP・生の通信ログは含みません。コピーできない場合はテキストを選択してコピーできます。</p><textarea id="report-text" rows="10" readonly>${escape(text)}</textarea><button id="clipboard" class="primary">クリップボードにコピーする</button><p id="copy-message" role="status"></p>`);
     const area = dialog.querySelector<HTMLTextAreaElement>('#report-text')!;
     area.select();

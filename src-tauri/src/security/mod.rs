@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 static CHILDREN: OnceLock<Mutex<Vec<Arc<Mutex<Child>>>>> = OnceLock::new();
+#[cfg(target_os = "macos")]
+static BROWSER_GROUPS: OnceLock<Mutex<Vec<i32>>> = OnceLock::new();
 static EXITING: AtomicBool = AtomicBool::new(false);
 const LIMIT: usize = 64 * 1024;
 #[cfg(windows)]
@@ -20,6 +22,15 @@ pub struct Output {
 }
 pub fn shutdown() {
     EXITING.store(true, Ordering::SeqCst);
+    #[cfg(target_os = "macos")]
+    if let Ok(groups) = BROWSER_GROUPS.get_or_init(Default::default).lock() {
+        for group in groups.iter() {
+            // Only groups created by BrowserSession are registered here.
+            unsafe {
+                libc::kill(-*group, libc::SIGKILL);
+            }
+        }
+    }
     if let Ok(children) = CHILDREN.get_or_init(Default::default).lock() {
         for child in children.iter() {
             if let Ok(mut c) = child.lock() {
@@ -104,6 +115,75 @@ impl Drop for BrowserSession {
         self.tree.take();
         if let Ok(mut child) = self.child.lock() {
             let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Ok(mut registry) = CHILDREN.get_or_init(Default::default).lock() {
+            registry.retain(|child| !Arc::ptr_eq(child, &self.child));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) struct BrowserSession {
+    child: Arc<Mutex<Child>>,
+    group: i32,
+}
+#[cfg(target_os = "macos")]
+impl BrowserSession {
+    pub(crate) fn start(program: &std::path::Path, args: &[&str]) -> Result<Self, String> {
+        use std::os::unix::process::CommandExt;
+        let mut registry = CHILDREN
+            .get_or_init(Default::default)
+            .lock()
+            .map_err(|_| "プロセス管理エラー")?;
+        if EXITING.load(Ordering::SeqCst) {
+            return Err("アプリ終了中".into());
+        }
+        let child = Command::new(program)
+            .args(args)
+            .process_group(0)
+            .env("MOZ_CRASHREPORTER_DISABLE", "1")
+            .env("MOZ_CRASHREPORTER_NO_REPORT", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "診断用ブラウザを起動できません")?;
+        let group = child.id() as i32;
+        match BROWSER_GROUPS.get_or_init(Default::default).lock() {
+            Ok(mut groups) => groups.push(group),
+            Err(_) => {
+                let mut child = child;
+                unsafe {
+                    libc::kill(-group, libc::SIGKILL);
+                }
+                let _ = child.wait();
+                return Err("プロセス管理エラー".into());
+            }
+        }
+        let child = Arc::new(Mutex::new(child));
+        registry.push(child.clone());
+        Ok(Self { child, group })
+    }
+    pub(crate) fn running(&self) -> bool {
+        !EXITING.load(Ordering::SeqCst)
+            && self
+                .child
+                .lock()
+                .is_ok_and(|mut c| matches!(c.try_wait(), Ok(None)))
+    }
+}
+#[cfg(target_os = "macos")]
+impl Drop for BrowserSession {
+    fn drop(&mut self) {
+        // A dedicated process group is created before exec; never target the user's browser.
+        if let Ok(mut groups) = BROWSER_GROUPS.get_or_init(Default::default).lock() {
+            unsafe {
+                libc::kill(-self.group, libc::SIGKILL);
+            }
+            groups.retain(|group| *group != self.group);
+        }
+        if let Ok(mut child) = self.child.lock() {
             let _ = child.wait();
         }
         if let Ok(mut registry) = CHILDREN.get_or_init(Default::default).lock() {

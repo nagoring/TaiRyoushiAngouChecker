@@ -6,10 +6,10 @@ Windows / macOS向けの軽量な耐量子暗号（PQC）鍵交換診断アプ�
 
 - OS情報と標準インストール先のブラウザ検出
 - Windows Schannelの有効グループ順序・既知ポリシー検出と、Schannel版OS標準curlによる実通信診断
-- WindowsのChrome・Edge・Brave・FirefoxはCloudflareのチェックページを自動取得して判定。その他は指定ブラウザで開いたページを貼り付けて確認
+- Windows / macOSのChrome・Edge・Brave・FirefoxはCloudflareのチェックページを自動取得して判定。Safariはリモートオートメーション有効時に自動確認。手動貼り付けも利用可能
 - 理由・方式の詳細表示、IPや接続先SSHホストを含まない診断レポートのコピー
 
-macOS標準TLSのOS全体の能力列挙は判定不能として案内します。ブラウザの設定を自動解析・変更しません。デスクトップ版の対象はOS標準通信とブラウザで、SSHの画面・通常診断・接続操作はありません。開発用CLIのSSH診断コードは残しています。
+macOS標準通信はURLSessionの一時セッションで実測します。OS全体の能力列挙は判定不能として案内します。ブラウザの設定を自動解析・変更しません。デスクトップ版の対象はOS標準通信とブラウザで、SSHの画面・通常診断・接続操作はありません。開発用CLIのSSH診断コードは残しています。
 
 ## チェッカーと結果について
 
@@ -27,7 +27,7 @@ macOS標準TLSのOS全体の能力列挙は判定不能として案内します�
 
 まず普段使うブラウザの通信をチェックしてください。Windows標準通信（Schannel）は別項目として確認します。ブラウザで確認済みの通信のために、Windowsの暗号設定を追加変更する必要はありません。
 
-ブラウザの自動チェックは、普段のCookie・履歴・個人設定・拡張機能を読み込まない一時環境で行います。普段の閲覧環境や組織の設定と結果が異なる可能性があります。通常の環境を調べる場合は、手動確認を使用してください。診断用データはWindowsの実行ファイル隣の `data/tmp` に置き、チェック後に削除します。削除に失敗した場合はエラーを表示します。IP・ページ全文・生の通信ログは操作ログや診断レポートには含みません。
+ブラウザの自動チェックは、普段のCookie・履歴・個人設定・拡張機能を読み込まない一時環境で行います。普段の閲覧環境や組織の設定と結果が異なる可能性があります。通常の環境を調べる場合は、手動確認を使用してください。診断用データはWindowsの実行ファイル隣の `data/tmp` に置き、チェック後に削除します。macOSの専用ブラウザプロファイルはOSの一時フォルダに作成して削除します。Safariは専用オートメーション環境を利用します。削除に失敗した場合はエラーを表示します。IP・ページ全文・生の通信ログは操作ログや診断レポートには含みません。
 
 「詳細」にある設定の調査は、有効な暗号方式や優先順位を調べた情報です。ブラウザの設定は自動調査していないため、その旨を表示します。設定を変更する操作ではありません。耐量子暗号の鍵交換への対応は、電子署名・証明書への対応やPC全体の安全性を保証するものではありません。
 
@@ -51,7 +51,7 @@ npm run tauri build -- --bundles dmg # macOS
 
 最新版の配布ファイルは[GitHub Releases](https://github.com/nagoring/TaiRyoushiAngouChecker/releases/latest)から直接ダウンロードできます。Windowsはwindows-x64-portable.zip、Mac Apple Siliconはaarch64.dmgを選んでください。
 
-公開リポジトリ：[nagoring/TaiRyoushiAngouChecker](https://github.com/nagoring/TaiRyoushiAngouChecker)。Windows x64ポータブルZIP・Apple Silicon DMGは[GitHub Actions](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/workflows/build.yml)の成功した実行のArtifactsから取得できます（GitHubログイン必要、保存14日）。未署名・未公証です。
+公開リポジトリ：[nagoring/TaiRyoushiAngouChecker](https://github.com/nagoring/TaiRyoushiAngouChecker)。Windows x64ポータブルZIP・Apple Silicon DMGは[最新リリース](https://github.com/nagoring/TaiRyoushiAngouChecker/releases/latest)から取得できます。[GitHub Actions](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/workflows/build.yml)の成功した実行のArtifactsにも保存されます（GitHubログイン必要、保存14日）。未署名・未公証です。
 
 現在の配布対象はWindows x64とmacOS Apple Siliconです。Intel Mac向けビルドは対象外です。
 
