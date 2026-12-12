@@ -1,0 +1,32 @@
+# Quantum Check
+
+Windows / macOS向けの軽量なPQC鍵交換診断アプリ。Tauri 2、Vanilla TypeScript、Rust、Viteで実装しています。日本語UI、OSのライト/ダークモード対応、MITライセンス。
+
+現在はPhase 1〜3の読み取り専用版です。対応状況・設定状況・実通信状況を独立して表示し、判定不能な場合は理由を示します。
+
+- OS情報、OpenSSHのバージョンと利用可能な鍵交換方式、標準インストール先のブラウザ検出
+- Windows Schannelの有効グループ順序・既知ポリシー検出と、Schannel版OS標準curlによる実通信診断
+- ML-KEM / NTRU Primeを区別したSSH診断、指定した許可済みサーバーへの厳格なホスト鍵検証付き直接通信テスト
+- 対象ブラウザで開いたCloudflare traceのkex行を手動入力してブラウザ別に記録
+- 理由・方式の詳細表示、IPや接続先SSHホストを含まない診断レポートのコピー
+
+macOS標準TLSのOS全体の能力列挙は判定不能として案内します。ブラウザの設定を自動解析・変更しません。SSHのInclude/Match等を含む設定は安全のため自動評価を保留します。
+
+```sh
+npm ci
+npm run tauri dev
+```
+
+```sh
+npm test
+npm run build
+npm run tauri build -- --bundles dmg # macOS
+```
+
+ブラウザ用`npm run dev`は画面プレビュー専用です。実機診断はTauriで実行してください。
+
+[利用ガイド](docs/USER_GUIDE.md) · [ビルド・配布](docs/BUILD.md) · [設計](docs/DESIGN.md) · [セキュリティ](docs/SECURITY.md) · [テスト](docs/TESTING.md) · [公式資料](docs/SOURCES.md) · [性能測定](docs/PERFORMANCE.md)
+
+設定変更・バックアップ・復元はPhase 4として未実装です。Windows / Intel Macの実機検証、配布用署名・公証は別途必要です。PQC鍵交換とPQC署名・証明書は別技術であり、PC全体の安全性は保証しません。
+
+公開リポジトリ：[nagoring/TaiRyoushiAngouChecker](https://github.com/nagoring/TaiRyoushiAngouChecker)。Windows EXE・Apple Silicon DMG・Intel DMGは[GitHub Actions](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/workflows/build.yml)の成功した実行のArtifactsから取得できます（GitHubログイン必要、保存14日）。未署名・未公証です。

@@ -1,0 +1,84 @@
+pub mod diagnostics;
+pub mod models;
+pub mod security;
+#[cfg(feature = "desktop")]
+mod app {
+    use crate::{
+        diagnostics,
+        models::{Finding, Report},
+    };
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    #[tauri::command]
+    fn frontend_ready() {
+        if std::env::var("QUANTUM_CHECK_MEASURE").as_deref() == Ok("1") {
+            if let Some(start) = START.get() {
+                println!("QUANTUM_CHECK_UI_READY {}", start.elapsed().as_millis());
+            }
+        }
+    }
+    struct Busy;
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    async fn work<T: Send + 'static>(
+        f: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err("診断処理が実行中です".into());
+        }
+        tauri::async_runtime::spawn_blocking(move || {
+            let _guard = Busy;
+            f()
+        })
+        .await
+        .map_err(|_| "診断ワーカーが終了しました".to_string())?
+    }
+    #[tauri::command]
+    async fn diagnose(host: String) -> Result<Report, String> {
+        if !host.is_empty() {
+            crate::security::host(&host)?;
+        }
+        work(move || Ok(diagnostics::diagnose(&host))).await
+    }
+    #[tauri::command]
+    async fn test_schannel(consent: bool) -> Result<Finding, String> {
+        if !consent {
+            return Err("通信への同意が必要です".into());
+        }
+        work(diagnostics::tls::test_schannel).await
+    }
+    #[tauri::command]
+    async fn test_ssh(host: String, port: u16, consent: bool) -> Result<Finding, String> {
+        work(move || diagnostics::ssh::test(&host, port, consent)).await
+    }
+    #[tauri::command]
+    async fn open_browser_trace(id: String, consent: bool) -> Result<(), String> {
+        work(move || diagnostics::browser::open(&id, consent)).await
+    }
+    pub fn run() {
+        START.get_or_init(std::time::Instant::now);
+        tauri::Builder::default()
+            .invoke_handler(tauri::generate_handler![
+                diagnose,
+                test_schannel,
+                test_ssh,
+                open_browser_trace,
+                frontend_ready
+            ])
+            .build(tauri::generate_context!())
+            .expect("Quantum Check initialization failed")
+            .run(|_, event| {
+                if matches!(
+                    event,
+                    tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+                ) {
+                    crate::security::shutdown();
+                }
+            });
+    }
+}
+#[cfg(feature = "desktop")]
+pub use app::run;

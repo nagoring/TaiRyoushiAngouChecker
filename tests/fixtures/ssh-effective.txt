@@ -1,0 +1,2 @@
+host example.com
+kexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256
