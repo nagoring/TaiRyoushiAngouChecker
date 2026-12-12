@@ -62,7 +62,13 @@ jobs:
       - name: Verify macOS bundle signature and native parser
         if: runner.os == 'macOS'
         run: |
-          codesign --verify --deep --strict --verbose=2 "src-tauri/target/${{ matrix.target }}/release/bundle/macos/Quantum Check.app"
+          dmg_files=(src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          test "${#dmg_files[@]}" -eq 1
+          mount_dir="$(mktemp -d)"
+          trap 'hdiutil detach "$mount_dir" >/dev/null 2>&1 || true; rmdir "$mount_dir"' EXIT
+          hdiutil verify "${dmg_files[0]}"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "${dmg_files[0]}"
+          codesign --verify --deep --strict --verbose=2 "$mount_dir/Quantum Check.app"
           xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation -framework Security src-tauri/native/tls-test.m -o /tmp/quantum-check-native-test
           /tmp/quantum-check-native-test
       - name: Collect macOS DMG
