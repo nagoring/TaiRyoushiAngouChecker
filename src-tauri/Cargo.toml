@@ -1,11 +1,11 @@
 [package]
 name = "quantum-check"
-version = "0.1.3"
+version = "0.1.4"
 description = "Read-only post-quantum key exchange diagnostics"
 authors = ["Quantum Check contributors"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.94"
 
 [lib]
 name = "quantum_check_lib"
@@ -18,7 +18,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-build"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:reqwest"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
@@ -28,6 +28,14 @@ tauri-build = { version = "2", features = [], optional = true }
 tauri = { version = "2", features = [], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
+semver = "1"
+minisign-verify = "0.3"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+flate2 = "1"
+tar = "0.4"
+tempfile = "3"
+reqwest = { version = "0.13", optional = true, default-features = false, features = ["native-tls", "stream"] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
@@ -35,7 +43,7 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem"] }
 
 [profile.release]
 codegen-units = 1

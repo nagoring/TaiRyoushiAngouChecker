@@ -1,1 +1,1 @@
-{"identifier":"main","description":"Local diagnostics only. No shell, filesystem, HTTP or remote webview permissions.","windows":["main"],"permissions":["diagnostics"]}
+{"identifier":"main","description":"Local diagnostics and consent-based signed updates. No shell, filesystem, HTTP or remote webview permissions.","windows":["main"],"permissions":["diagnostics", "updates"]}

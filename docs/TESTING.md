@@ -40,3 +40,9 @@ macOS Apple Siliconでローカル診断、GUI、リリースビルドを確認�
 v0.1.1 ポータブル対応：ローカルでRust 13件・フロント2件、Vite、Clippy、rustfmt、Windows診断コードの型チェックに成功。追加したテストは保存先の実行ファイル側への包含、書き込み検査用ファイルの削除、dataがファイルの場合の失敗、dataシンボリックリンク先へ書き込まないことを確認する。WindowsのCIでは実行ファイルと異なる作業ディレクトリからGUIを起動し、data/webviewとdata/tmpの作成・AppDataの既定プロファイル不在・既知のインストーラー登録キーの増加がないことを検証する。これはOS全体のレジストリ変更を網羅するトレーサー試験ではない。
 
 v0.1.1の[GitHub Actions実行48979496628](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/runs/48979496628)でWindows/Macの全ジョブが成功。WindowsはGUI初回表示、実行ファイル隣のdata/webview・data/tmp、AppData既定プロファイル不在、既知インストーラー登録キー不変の確認を通過した。ZIPを展開せず一覧確認し、EXE・LICENSE・README・data案内の4ファイルのみで、setup.exe・アンインストーラー・実行時プロファイルを含まないことを確認。Windows ZIPとMac DMGのSHA-256も一致。
+
+## v0.1.4 自動更新
+
+ローカルMacでフロントエンド9件、Rust30件（環境依存ブラウザ試験1件は除外）、別途HTTP転送先制限1件、Vite、Clippy、rustfmtが成功。新しい更新テストは、内容の改ざん・別の署名鍵・署名バージョン不一致、旧版拒否、任意URL拒否、ZIPの想定外ファイル、tarのリンクと親パス、更新差し替え失敗時の旧本体保持を確認する。
+
+プロセスを使うテストは、一時鍵で署名した模擬アプリを作成し、元のプロセスの終了を待って本体を入れ替え、起動確認が届いた場合は完了、起動に失敗した場合は元の本体を復元する。インストール済みのQuantum Checkや外部サーバーは操作しない。Windows向けコア処理はMac上で型チェック・Clippy成功。Windows上での実行はGitHub Actionsで別途確認する。実際の次期リリースを受信する検査とは区別する。

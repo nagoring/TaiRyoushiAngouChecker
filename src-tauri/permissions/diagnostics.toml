@@ -2,3 +2,8 @@
 identifier = "diagnostics"
 description = "Fixed read-only diagnostics and explicit browser/TLS tests"
 commands.allow = ["diagnose", "test_schannel", "open_browser_trace", "test_browser", "frontend_ready", "log_action"]
+
+[[permission]]
+identifier = "updates"
+description = "Fixed GitHub update checks and signed in-place application updates with consent"
+commands.allow = ["update_preferences", "set_update_preferences", "check_update", "install_update"]

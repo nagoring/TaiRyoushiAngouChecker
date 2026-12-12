@@ -56,3 +56,7 @@ npm run tauri build -- --bundles dmg # macOS
 現在の配布対象はWindows x64とmacOS Apple Siliconです。Intel Mac向けビルドは対象外です。
 
 Windows版はZIPをすべて展開して `Quantum Check.exe` を実行します。インストール・レジストリ登録は行いません。アプリ自身の保存先は展開先の `data/webview` と `data/tmp` です。書き込めない場合は別フォルダへ退避せず起動を中止します。既存のWebView2 Runtimeを使用し、自動インストールしません。[詳細](docs/WINDOWS_PORTABLE.txt)
+
+## アプリ自身の更新
+
+v0.1.4以降は「アプリの更新」から、新しい版の確認・署名検証・本体の更新・再起動ができます。起動時の確認は初期状態でオフ、更新の適用は利用者の承認後です。Windowsのポータブル要件を維持し、OSやブラウザの設定は変更しません。v0.1.3以前からは最初の1回だけ手動で入れ替えてください。[更新の動作・保存先・配布手順](docs/UPDATES.md)。

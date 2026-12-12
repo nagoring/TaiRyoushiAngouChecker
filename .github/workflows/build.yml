@@ -69,6 +69,9 @@ jobs:
           hdiutil verify "${dmg_files[0]}"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "${dmg_files[0]}"
           codesign --verify --deep --strict --verbose=2 "$mount_dir/Quantum Check.app"
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          mkdir -p dist-artifacts
+          COPYFILE_DISABLE=1 tar -czf "dist-artifacts/Quantum.Check_${version}_aarch64.app.tar.gz" -C "$mount_dir" "Quantum Check.app"
           xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation -framework Security src-tauri/native/tls-test.m -o /tmp/quantum-check-native-test
           /tmp/quantum-check-native-test
       - name: Collect macOS DMG
@@ -77,10 +80,16 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist-artifacts -Force | Out-Null
           Copy-Item src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg dist-artifacts/
+      - name: Sign version-bound updater package
+        if: github.event_name != 'pull_request'
+        env:
+          QUANTUM_CHECK_UPDATE_PRIVATE_KEY: ${{ secrets.QUANTUM_CHECK_UPDATE_PRIVATE_KEY }}
+          QUANTUM_CHECK_UPDATE_PASSWORD: ${{ secrets.QUANTUM_CHECK_UPDATE_PASSWORD }}
+        run: node scripts/sign-update.mjs
       - name: SHA-256
         shell: pwsh
         run: |
-          $files = @(Get-ChildItem dist-artifacts -File | Where-Object { $_.Extension -in '.dmg', '.zip' })
+          $files = @(Get-ChildItem dist-artifacts -File | Where-Object { $_.Extension -in '.dmg', '.zip', '.gz', '.sig', '.json' })
           if ($files.Count -eq 0) { throw 'Distribution output missing' }
           $lines = $files | ForEach-Object { $h = Get-FileHash $_.FullName -Algorithm SHA256; "$($h.Hash.ToLower())  $($_.Name)" }
           [IO.File]::WriteAllText((Join-Path (Get-Location) 'dist-artifacts/SHA256SUMS.txt'), (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
@@ -90,3 +99,27 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: dist-artifacts/*
+
+  update-manifest:
+    name: Assemble signed update manifest
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Download both signed build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'quantum-check-*-unsigned' --dir artifacts
+      - run: node scripts/create-update-manifest.mjs artifacts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: quantum-check-update-manifest
+          if-no-files-found: error
+          path: dist-updates/latest.json

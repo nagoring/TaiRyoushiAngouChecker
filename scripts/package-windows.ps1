@@ -21,3 +21,10 @@ try {
     if ($names | Where-Object { $_ -match 'setup\.exe$|uninstall|data/(webview|tmp|log)/' }) { throw 'Installer or runtime data must not ship in the portable ZIP' }
 } finally { $archive.Dispose() }
 Write-Output $zip
+# A separate signed updater ZIP contains only the replacement executable and its version.
+$updateStage = 'src-tauri/target/update-package'
+New-Item -ItemType Directory -Path $updateStage -Force | Out-Null
+Copy-Item $executable "$updateStage/Quantum Check.exe"
+$metadata = @{ version=$version; target='windows-x86_64' } | ConvertTo-Json -Compress
+[IO.File]::WriteAllText((Join-Path $updateStage 'update.json'), $metadata, [Text.UTF8Encoding]::new($false))
+Compress-Archive -Path "$updateStage/Quantum Check.exe", "$updateStage/update.json" -DestinationPath "dist-artifacts/Quantum.Check_${version}_windows-x64-update.zip" -Force

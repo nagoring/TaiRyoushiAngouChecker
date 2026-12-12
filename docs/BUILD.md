@@ -1,6 +1,6 @@
 # ビルド・配布
 
-Node.js 22以降、npm、現行のstable Rustが必要。WindowsはMSVC C++ Build ToolsとWebView2、macOSはCommand Line Tools（配布・公証にはXcode環境を推奨）。このロックファイルはRust 1.94.1で検証。Cargo.tomlのrust-versionはアプリソースの下限で、依存の実際の下限を保証しない。
+Node.js 22以降、npm、Rust 1.94以降が必要。WindowsはMSVC C++ Build ToolsとWebView2、macOSはCommand Line Tools（配布・公証にはXcode環境を推奨）。このロックファイルはRust 1.94.1で検証。Cargo.tomlのrust-versionはアプリソースの下限で、依存の実際の下限を保証しない。
 
 ```sh
 npm ci
@@ -43,3 +43,7 @@ SHA-256はCIで成果物ごとに生成。手元ではmacOSの`shasum -a 256 <dm
 mainへのpush、Pull Request、Actions画面のRun workflowで2環境のビルドを実行する。Windows x64ポータブルZIP、macOS Apple Silicon DMGを環境別に作り、テスト・静的チェック後にSHA256SUMS.txtと一緒にArtifactsへアップロードする。保存期間は14日。署名・公証なしの成果物として明記する。ArtifactsをダウンロードするにはGitHubへのログインが必要。
 
 Windowsプラットフォーム設定はbundle.active=false、webviewInstallMode=skip。インストーラー・アンインストーラー・レジストリ登録処理は配布しない。CIは既存WebView2でGUIが起動すること、dataが実行ファイルの隣に作られること、AppDataへのフォールバックがないこと、既知のインストーラー登録キーが増えないことを確認する。ZIPには初期状態のdata案内だけを入れ、CIの実行時プロファイルは含めない。
+
+## 更新用成果物
+
+v0.1.4以降は通常配布物のほか、署名付きWindows更新ZIP・Mac app.tar.gz・各.sig・latest.jsonを配布します。CIの署名Secretsと公開手順は[UPDATES.md](UPDATES.md)を参照してください。署名鍵のないPRでは更新用署名を生成しません。

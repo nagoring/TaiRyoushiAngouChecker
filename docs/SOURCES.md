@@ -30,3 +30,5 @@
 [Enable WebDriver on macOS](https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver) / [Safari WebDriver](https://developer.apple.com/documentation/webkit/testing-with-webdriver-in-safari)（2026-12-13確認）：Safariは利用者がリモートオートメーションを有効化済みの場合のみ専用セッションで自動確認し、開始できなければ手動確認へ誘導する。アプリから有効化しない。
 
 [URLSession authentication challenge delegate](https://developer.apple.com/documentation/foundation/urlsessiontaskdelegate/urlsession%28_%3Atask%3Adidreceive%3Acompletionhandler%3A%29?language=objc)（2026-12-13確認）：セッション用認証ハンドラーを実装していない場合、クライアント証明書等もタスク用ハンドラーへ渡される。診断ではサーバー証明書の既定検証以外の認証要求を拒否する。
+
+[Tauri Updaterの署名形式](https://v2.tauri.app/plugin/updater/)（2026-12-13確認）：署名用公開鍵をアプリへ組み込む。Tauri CLIの--app-version付き署名と、minisignの検証済みtrusted commentに含まれるversionを照合する。本アプリはWindowsのポータブル要件と権限昇格を行わない要件に合わせ、本体差し替えを専用ヘルパーで行う。標準インストーラーは実行しない。

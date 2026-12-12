@@ -1,5 +1,6 @@
 import './styles.css';
 import { api, desktop, logStatus, record } from './services/api';
+import { updates, type UpdateInfo } from './services/updates';
 import { parseTrace } from './services/trace';
 import { setDiagnosticConnection } from './services/result';
 import { card, browserTable, escape } from './components/card';
@@ -10,6 +11,9 @@ let lastDate = '';
 let busy = false;
 let statusMessage = '';
 let statusError = false;
+let checkOnStartup = false;
+let updateMessage = '更新を確認するとGitHubへ通信します。';
+let availableUpdate: UpdateInfo | null = null;
 const root = document.querySelector<HTMLDivElement>('#app')!;
 const manualFallback = new Set<string>();
 const automatic = (id: string): boolean => !manualFallback.has(id) && ['Windows', 'macOS'].includes(report?.system.os ?? '') && (['chrome', 'edge', 'brave', 'firefox'].includes(id) || (report?.system.os === 'macOS' && id === 'safari'));
@@ -17,7 +21,7 @@ const automatic = (id: string): boolean => !manualFallback.has(id) && ['Windows'
 function render(): void {
   const all = report ? [report.tls, ...report.browsers] : [];
   const confirmed = all.filter(d => d.connection.state === 'confirmed').length;
-  root.innerHTML = `<header><div><h1>Quantum Check</h1><p>このPCの暗号通信を確認するツール</p></div><span class="readonly">設定変更なし · v0.1.3</span></header>
+  root.innerHTML = `<header><div><h1>Quantum Check</h1><p>このPCの暗号通信を確認するツール</p></div><span class="readonly">設定変更なし · v0.1.4</span></header>
   <main><h2>このPCの通信を調べる</h2>
   <p class="intro">このPCやブラウザが、量子コンピューターに備えた「耐量子暗号」に対応しているかを調べます。</p>
   ${!desktop ? '<p class="notice">表示プレビューです。PCの検査はデスクトップアプリで実行してください。</p>' : ''}
@@ -28,6 +32,10 @@ function render(): void {
   <section class="section"><div class="section-heading"><h2>2. ブラウザの通信を確認する</h2><p>Cloudflareのチェッカーを使います。ブラウザを選んでチェックしてください。</p></div>${report.browsers.length ? browserTable(report.browsers) : '<p class="empty">対応するブラウザが標準のインストール先に見つかりませんでした。</p>'}</section>
   <section class="section"><div class="section-heading"><h2>OSの標準通信</h2><p>ブラウザとは別に、OS標準の通信機能を調べます。</p></div>${card(report.tls, 'tls', ['Windows', 'macOS'].includes(report.system.os))}</section>` : ''}
   <details class="help"><summary>結果の見方（詳細）</summary><p>「耐量子暗号が有効・通信は未確認」は、Windowsの設定一覧で有効な方式を確認した状態です。「耐量子暗号での通信を確認済」は、実際の通信で耐量子暗号の鍵交換を確認した状態です。ブラウザとOS標準通信の結果は別々です。従来方式で通信しただけでは、アプリ自体が未対応とは断定できません。PC全体や電子署名・証明書の安全性を保証する検査ではありません。</p></details>
+  <section class="updates-panel"><h2>アプリの更新</h2><p>新しい版の確認はgithub.com、ダウンロードはgithub.comとrelease-assets.githubusercontent.comへ接続します。更新は確認後に承認した場合だけ適用します。</p>
+  <label class="update-option"><input id="auto-update-check" type="checkbox" ${checkOnStartup ? 'checked' : ''} ${!desktop || busy ? 'disabled' : ''}>起動時に新しい版を確認する（GitHubへ接続）</label>
+  <button id="check-update" ${!desktop || busy ? 'disabled' : ''}>更新を確認</button><p id="update-message" role="status" aria-live="polite">${escape(updateMessage)}</p>
+  ${availableUpdate ? `<p>現在 v${escape(availableUpdate.currentVersion)} → 新しい版 v${escape(availableUpdate.version)}</p><pre class="update-notes">${escape(availableUpdate.notes)}</pre><p>署名とバージョンを検証して本体を入れ替え、再起動します。現在の診断結果は再起動すると消えます。診断中は更新できません。</p><button id="install-update" class="primary" ${busy ? 'disabled' : ''}>v${escape(availableUpdate.version)}へ更新して再起動</button>` : ''}</section>
   <footer><button id="recommend">結果が気になったら</button><button id="copy" ${report ? '' : 'disabled'}>結果をコピーする</button><p>PCの設定は変更しません。診断結果を外部送信する機能はありません。</p><details class="journal"><summary id="journal-summary">${logStatus.includes('失敗') ? '操作ログの保存に失敗しています' : '操作ログについて'}</summary><p id="log-status" role="status">${escape(logStatus)}</p></details></footer></main><dialog id="dialog" aria-labelledby="dialog-title"></dialog>`;
   bind();
 }
@@ -41,7 +49,7 @@ function message(text: string, error = false): void {
 async function task(fn: () => Promise<void>): Promise<void> {
   if (busy) return;
   busy = true;
-  document.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.disabled = true);
+  document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, #auto-update-check').forEach(b => b.disabled = true);
   try { await fn(); }
   catch (e) { message(typeof e === 'string' ? e : '確認に失敗しました。もう一度お試しください。', true); }
   finally { busy = false; render(); }
@@ -127,7 +135,42 @@ function setConnection(id: 'tls', finding: Finding): void {
   lastDate = new Date().toLocaleString('ja-JP');
   message(finding.state === 'error' ? 'チェックに失敗しました。「詳細」を確認してください。' : 'チェックが終わりました。', finding.state === 'error');
 }
+async function checkUpdates(): Promise<void> {
+  if (!desktop || busy) return;
+  availableUpdate = null;
+  updateMessage = '新しい版を確認しています…';
+  await task(async () => {
+    try {
+      availableUpdate = await updates.check();
+      updateMessage = availableUpdate ? '新しい版があります。内容を確認してから更新してください。' : '現在の版は最新です。';
+    } catch (error) { updateMessage = String(error); }
+  });
+}
+async function installUpdate(): Promise<void> {
+  if (!desktop || busy || !availableUpdate) return;
+  updateMessage = '更新ファイルをダウンロードしています…';
+  await task(async () => {
+    try {
+      await updates.install(progress => {
+        updateMessage = progress.phase === 'verifying' ? '更新ファイルの署名を検証しています…'
+          : progress.phase === 'restarting' ? '更新して再起動します…'
+          : progress.total ? `ダウンロード中… ${Math.min(100, Math.floor(progress.downloaded / progress.total * 100))}%` : '更新ファイルをダウンロードしています…';
+        const status = document.querySelector('#update-message');
+        if (status) status.textContent = updateMessage;
+      });
+    } catch (error) { availableUpdate = null; updateMessage = `${String(error)}。再度「更新を確認」からお試しください。`; }
+  });
+}
 function bind(): void {
+  document.querySelector('#check-update')!.addEventListener('click', () => void checkUpdates());
+  document.querySelector('#install-update')?.addEventListener('click', () => void installUpdate());
+  document.querySelector<HTMLInputElement>('#auto-update-check')!.addEventListener('change', event => {
+    const desired = (event.target as HTMLInputElement).checked;
+    void task(async () => {
+      try { await updates.setPreferences(desired); checkOnStartup = desired; updateMessage = desired ? '次回から起動時にGitHubへ接続して確認します。更新の適用には承認が必要です。' : '起動時の更新確認をオフにしました。'; }
+      catch (error) { updateMessage = String(error); }
+    });
+  });
   document.querySelector('#diagnose')!.addEventListener('click', () => void diagnose());
   document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(b => b.addEventListener('click', () => {
     if (!desktop || busy) return;
@@ -145,7 +188,7 @@ function bind(): void {
   document.querySelector('#recommend')!.addEventListener('click', () => show('<h2 id="dialog-title">結果が気になったら</h2><p>まずはOSとブラウザを、それぞれの公式の更新機能で最新にしてください。会社や学校のPCでは管理者に相談してください。</p><p>「従来の方式で通信」の場合、接続先やVPN・プロキシの影響も考えられます。PQCを使っていないという結果だけで、PCが危険とは判断しません。</p><p>「確認できません」の場合は、各項目に表示された理由を確認してください。このツールが設定を自動変更することはありません。</p>'));
   document.querySelector('#copy')!.addEventListener('click', () => {
     if (!report) return;
-    const text = JSON.stringify({ app: 'Quantum Check 0.1.3', diagnosedAt: lastDate, scope: '鍵交換の検査。PC全体・署名・証明書の保証ではありません。ブラウザの自動確認は一時環境、手動確認はユーザー入力です。', ...report }, null, 2);
+    const text = JSON.stringify({ app: 'Quantum Check 0.1.4', diagnosedAt: lastDate, scope: '鍵交換の検査。PC全体・署名・証明書の保証ではありません。ブラウザの自動確認は一時環境、手動確認はユーザー入力です。', ...report }, null, 2);
     const dialog = show(`<h2 id="dialog-title">確認した結果</h2><p>IP・生の通信ログは含みません。コピーできない場合はテキストを選択してコピーできます。</p><textarea id="report-text" rows="10" readonly>${escape(text)}</textarea><button id="clipboard" class="primary">クリップボードにコピーする</button><p id="copy-message" role="status"></p>`);
     const area = dialog.querySelector<HTMLTextAreaElement>('#report-text')!;
     area.select();
@@ -162,4 +205,20 @@ window.addEventListener('journal-status', () => {
   if (summary) summary.textContent = logStatus.includes('失敗') ? '操作ログの保存に失敗しています' : '操作ログについて';
 });
 render();
-if (desktop) void api.ready().catch(() => {});
+if (desktop) {
+  void api.ready().catch(() => {});
+  void updates.preferences().then(prefs => {
+    checkOnStartup = prefs.checkOnStartup;
+    if (prefs.lastResult === 'rolled-back') updateMessage = '前回の更新後に画面を起動できず、元の版へ戻しました。';
+    else if (prefs.lastResult === 'failed') updateMessage = '前回の更新を完了できませんでした。現在の版を確認し、必要なら手動で更新してください。';
+    const updateStatus = document.querySelector('#update-message');
+    if (updateStatus) updateStatus.textContent = updateMessage;
+    const checkbox = document.querySelector<HTMLInputElement>('#auto-update-check');
+    if (checkbox) checkbox.checked = checkOnStartup;
+    if (checkOnStartup) void checkUpdates();
+  }).catch(error => {
+    updateMessage = String(error);
+    const status = document.querySelector('#update-message');
+    if (status) status.textContent = updateMessage;
+  });
+}

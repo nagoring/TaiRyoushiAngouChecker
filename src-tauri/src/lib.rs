@@ -3,6 +3,7 @@ pub mod journal;
 pub mod models;
 pub mod portable;
 pub mod security;
+pub mod updates;
 #[cfg(feature = "desktop")]
 mod app {
     use crate::{
@@ -29,6 +30,7 @@ mod app {
     }
     #[tauri::command]
     fn frontend_ready() {
+        crate::updates::transaction::acknowledge();
         if std::env::var("QUANTUM_CHECK_MEASURE").as_deref() == Ok("1") {
             if let Some(start) = START.get() {
                 println!("QUANTUM_CHECK_UI_READY {}", start.elapsed().as_millis());
@@ -36,6 +38,14 @@ mod app {
         }
     }
     struct Busy;
+    impl Busy {
+        fn acquire() -> Result<Self, String> {
+            if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return Err("ほかの処理が実行中です".into());
+            }
+            Ok(Self)
+        }
+    }
     impl Drop for Busy {
         fn drop(&mut self) {
             BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -44,11 +54,9 @@ mod app {
     async fn work<T: Send + 'static>(
         f: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
-        if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Err("診断処理が実行中です".into());
-        }
+        let guard = Busy::acquire()?;
         tauri::async_runtime::spawn_blocking(move || {
-            let _guard = Busy;
+            let _guard = guard;
             f()
         })
         .await
@@ -73,9 +81,49 @@ mod app {
     async fn test_browser(id: String, consent: bool) -> Result<Finding, String> {
         work(move || diagnostics::browser::test(&id, consent)).await
     }
+    #[tauri::command]
+    fn update_preferences() -> Result<crate::updates::Settings, String> {
+        let prefs = crate::updates::preferences()?;
+        Ok(crate::updates::Settings {
+            check_on_startup: prefs.check_on_startup,
+            last_result: crate::updates::transaction::last_result(),
+        })
+    }
+    #[tauri::command]
+    fn set_update_preferences(check_on_startup: bool) -> Result<(), String> {
+        let _guard = Busy::acquire()?;
+        crate::updates::save_preferences(check_on_startup)
+    }
+    #[tauri::command]
+    async fn check_update(
+        consent: bool,
+        state: tauri::State<'_, crate::updates::runtime::Runtime>,
+    ) -> Result<Option<crate::updates::Info>, String> {
+        if !consent {
+            return Err("GitHubへの更新確認に同意してください".into());
+        }
+        let _guard = Busy::acquire()?;
+        crate::updates::runtime::check(&state).await
+    }
+    #[tauri::command]
+    async fn install_update(
+        consent: bool,
+        app: tauri::AppHandle,
+        state: tauri::State<'_, crate::updates::runtime::Runtime>,
+        progress: tauri::ipc::Channel<crate::updates::runtime::Progress>,
+    ) -> Result<(), String> {
+        if !consent {
+            return Err("アプリの更新と再起動に同意してください".into());
+        }
+        let _guard = Busy::acquire()?;
+        crate::updates::runtime::install(&state, progress).await?;
+        app.exit(0);
+        Ok(())
+    }
     pub fn run() {
         START.get_or_init(std::time::Instant::now);
         tauri::Builder::default()
+            .manage(crate::updates::runtime::Runtime::default())
             .setup(|app| {
                 #[cfg(windows)]
                 {
@@ -111,7 +159,11 @@ mod app {
                 open_browser_trace,
                 test_browser,
                 frontend_ready,
-                log_action
+                log_action,
+                update_preferences,
+                set_update_preferences,
+                check_update,
+                install_update
             ])
             .build(tauri::generate_context!())
             .unwrap_or_else(|error| {
