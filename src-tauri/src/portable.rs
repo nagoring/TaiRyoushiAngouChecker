@@ -105,15 +105,13 @@ pub fn show_startup_error() {
 mod tests {
     use super::*;
     fn root() -> PathBuf {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        tempfile::Builder::new()
+            .prefix("qc-portable-test-")
+            .tempdir()
             .unwrap()
-            .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("qc-portable-test-{}-{stamp}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        root
+            .keep()
     }
+
     #[test]
     fn contains_storage_and_removes_probe() {
         let root = root();
