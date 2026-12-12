@@ -20,3 +20,5 @@ node scripts/measure.mjs '/path/to/Quantum Check.app/Contents/MacOS/quantum-chec
 ```
 
 QUANTUM_CHECK_MEASURE=1で起動した時だけ、起動時間を標準出力へ出す。通常起動で性能ログを保存・送信しない。実測値は環境やビルドで変わる。
+
+v0.1.1 GitHub Actions成果物：WindowsポータブルZIPは約1.39 MiB、内部EXEは3,314,176 bytes。Mac Apple Silicon DMGも作成成功。v0.1.0のNSIS setup.exe配布は取り下げた。性能測定の起動時間・RSSは上記の旧測定ビルドの値であり、v0.1.1で再測定した値ではない。

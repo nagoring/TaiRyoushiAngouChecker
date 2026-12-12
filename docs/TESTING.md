@@ -38,3 +38,5 @@ macOS Apple Siliconでローカル診断、GUI、リリースビルドを確認�
 2026-12-12 ローカル検証：TypeScript/Viteビルド、Rust 10テスト・フロントエンド2テスト、rustfmt、Clippy（警告なし）、Windows MSVC向け診断コードのクロス型チェックに成功。macOS arm64の.app起動・GUIローカル診断・ブラウザ取り込み画面を確認し、DMGの作成にも成功。外部SSHサーバーへの実通信・Windows実機の診断動作は未検証。
 
 v0.1.1 ポータブル対応：ローカルでRust 13件・フロント2件、Vite、Clippy、rustfmt、Windows診断コードの型チェックに成功。追加したテストは保存先の実行ファイル側への包含、書き込み検査用ファイルの削除、dataがファイルの場合の失敗、dataシンボリックリンク先へ書き込まないことを確認する。WindowsのCIでは実行ファイルと異なる作業ディレクトリからGUIを起動し、data/webviewとdata/tmpの作成・AppDataの既定プロファイル不在・既知のインストーラー登録キーの増加がないことを検証する。これはOS全体のレジストリ変更を網羅するトレーサー試験ではない。
+
+v0.1.1の[GitHub Actions実行48979496628](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/runs/48979496628)でWindows/Macの全ジョブが成功。WindowsはGUI初回表示、実行ファイル隣のdata/webview・data/tmp、AppData既定プロファイル不在、既知インストーラー登録キー不変の確認を通過した。ZIPを展開せず一覧確認し、EXE・LICENSE・README・data案内の4ファイルのみで、setup.exe・アンインストーラー・実行時プロファイルを含まないことを確認。Windows ZIPとMac DMGのSHA-256も一致。
