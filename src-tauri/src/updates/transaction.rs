@@ -94,6 +94,9 @@ fn helper_executable(dir: &Path) -> PathBuf {
 }
 fn from_helper() -> Result<(PathBuf, PathBuf, Plan), String> {
     let exe = std::env::current_exe().map_err(|_| "更新ヘルパーの位置を確認できません")?;
+    resolve_helper(&exe)
+}
+fn resolve_helper(exe: &Path) -> Result<(PathBuf, PathBuf, Plan), String> {
     #[cfg(windows)]
     let dir = exe.parent().ok_or("更新位置が不正です")?.to_owned();
     #[cfg(not(windows))]
@@ -132,7 +135,17 @@ fn from_helper() -> Result<(PathBuf, PathBuf, Plan), String> {
     let parent = dir.parent().ok_or("更新先が不正です")?;
     let target = parent.join(&plan.target_name);
     ordinary(&target).map_err(|_| "更新対象が不正です")?;
-    if update_root(&target)? != dir.parent().unwrap() {
+    // Windows may return a regular path for a process launched with a verbatim
+    // path. Compare filesystem identities after the link checks above.
+    let expected_root = update_root(&target)?
+        .canonicalize()
+        .map_err(|_| "更新先を確認できません")?;
+    let actual_root = dir
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .map_err(|_| "更新先を確認できません")?;
+    if expected_root != actual_root {
         return Err("更新先の範囲が不正です".into());
     }
     Ok((dir, target, plan))
@@ -635,6 +648,61 @@ fn main() {
             tar.append_dir_all("Quantum Check.app", app).unwrap();
             tar.into_inner().unwrap().finish().unwrap()
         }
+    }
+    #[test]
+    fn helper_layout_checks_real_storage_and_rejects_changed_targets() {
+        let root = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        let target = root.path().join("current.exe");
+        #[cfg(not(windows))]
+        let target = root.path().join("current.app");
+        #[cfg(windows)]
+        std::fs::write(&target, b"fixture").unwrap();
+        #[cfg(not(windows))]
+        std::fs::create_dir(&target).unwrap();
+        let updates = update_root(&target).unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix(".qc-update-")
+            .tempdir_in(&updates)
+            .unwrap();
+        let current = version(CURRENT).unwrap();
+        let mut plan = Plan {
+            version: format!("{}.{}.{}", current.major, current.minor, current.patch + 1),
+            signature: "fixture".into(),
+            parent_pid: std::process::id(),
+            target_name: target.file_name().unwrap().to_string_lossy().into(),
+        };
+        let file = dir.path().join("plan.json");
+        std::fs::write(&file, serde_json::to_vec(&plan).unwrap()).unwrap();
+        let helper = helper_executable(dir.path());
+        let (_, resolved, _) = resolve_helper(&helper).unwrap();
+        assert_eq!(
+            resolved.canonicalize().unwrap(),
+            target.canonicalize().unwrap()
+        );
+        #[cfg(windows)]
+        {
+            let text = helper.to_str().unwrap();
+            let regular = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text));
+            let (_, resolved, _) = resolve_helper(&regular).unwrap();
+            assert_eq!(
+                resolved.canonicalize().unwrap(),
+                target.canonicalize().unwrap()
+            );
+        }
+        #[cfg(unix)]
+        {
+            let linked = updates.join(".qc-update-linked");
+            std::os::unix::fs::symlink(dir.path(), &linked).unwrap();
+            assert!(resolve_helper(&helper_executable(&linked)).is_err());
+        }
+        plan.target_name = "../outside".into();
+        std::fs::write(&file, serde_json::to_vec(&plan).unwrap()).unwrap();
+        assert!(resolve_helper(&helper).is_err());
+        plan.target_name = target.file_name().unwrap().to_string_lossy().into();
+        plan.version = CURRENT.into();
+        std::fs::write(&file, serde_json::to_vec(&plan).unwrap()).unwrap();
+        assert!(resolve_helper(&helper).is_err());
     }
     #[test]
     fn signed_update_launches_and_failed_start_restores_original() {
