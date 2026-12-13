@@ -11,6 +11,8 @@ Windows / macOS向けの軽量な耐量子暗号（PQC）鍵交換診断アプ�
 
 macOS標準通信はURLSessionの一時セッションで実測します。OS全体の能力列挙は判定不能として案内します。ブラウザの設定を自動解析・変更しません。デスクトップ版の対象はOS標準通信とブラウザで、SSHの画面・通常診断・接続操作はありません。開発用CLIのSSH診断コードは残しています。
 
+ブラウザごとのECH（接続先名の暗号化）も、耐量子暗号とは別に自動・手動でチェックできます。自動チェックは専用の一時環境で実施します。操作と制約は[利用者向けガイド](docs/USER_GUIDE.md#echのチェック)を参照してください。
+
 ## チェッカーと結果について
 
 ブラウザとWindows標準通信のチェックには、Cloudflareの `https://www.cloudflare.com/cdn-cgi/trace` を使います。「チェックを開始する」または「ページを開く」を押した場合だけ接続し、ページ内の `kex`（鍵交換方式）を判定します。確認のためのチェックボックスはありません。接続先にはIPアドレスが伝わり、VPN・プロキシ・HTTPS検査の影響で結果が変わる場合があります。
@@ -49,7 +51,7 @@ npm run tauri build -- --bundles dmg # macOS
 
 このアプリはOS設定の適用・バックアップ・復元を実行しません。Windowsでの手動設定方法は、OS標準通信の「詳細」内に案内しています。対応条件の確認・変更前の記録・有効化・再起動後の検査・戻し方を記載し、利用者が実行するとレジストリを含むWindows設定が変わる旨を明示しています。Windowsの変更コマンドはこの開発環境では適用試験を行っていません。配布用署名・公証は未実施です。PQC鍵交換とPQC署名・証明書は別技術であり、PC全体の安全性は保証しません。
 
-最新版の配布ファイルは[GitHub Releases](https://github.com/nagoring/TaiRyoushiAngouChecker/releases/latest)から直接ダウンロードできます。Windowsはwindows-x64-portable.zip、Mac Apple Siliconはaarch64.dmgを選んでください。
+最新版の配布ファイルは[GitHub Releases](https://github.com/nagoring/TaiRyoushiAngouChecker/releases/latest)から直接ダウンロードできます。冒頭の「Mac版」「Windows版」のリンクから選んでください。どちらも自動更新機能付きです。更新用ファイルを手動で選ぶ必要はありません。
 
 公開リポジトリ：[nagoring/TaiRyoushiAngouChecker](https://github.com/nagoring/TaiRyoushiAngouChecker)。Windows x64ポータブルZIP・Apple Silicon DMGは[最新リリース](https://github.com/nagoring/TaiRyoushiAngouChecker/releases/latest)から取得できます。[GitHub Actions](https://github.com/nagoring/TaiRyoushiAngouChecker/actions/workflows/build.yml)の成功した実行のArtifactsにも保存されます（GitHubログイン必要、保存14日）。未署名・未公証です。
 

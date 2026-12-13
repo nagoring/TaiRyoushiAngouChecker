@@ -34,6 +34,12 @@ impl Finding {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Assessment {
+    pub support: Finding,
+    pub configuration: Finding,
+    pub connection: Finding,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Diagnostic {
     pub id: String,
     pub name: String,
@@ -42,6 +48,8 @@ pub struct Diagnostic {
     pub configuration: Finding,
     pub connection: Finding,
     pub notes: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ech: Option<Assessment>,
 }
 impl Diagnostic {
     pub fn new(id: &str, name: &str) -> Self {
@@ -53,6 +61,7 @@ impl Diagnostic {
             configuration: Finding::untested(),
             connection: Finding::untested(),
             notes: vec![],
+            ech: None,
         }
     }
 }

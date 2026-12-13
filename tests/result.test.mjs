@@ -71,3 +71,28 @@ test('URLSession evidence remains separate from Schannel and OS-wide configurati
   assert.doesNotMatch(report.support.detail, /Windows|Schannel/);
   assert.equal(report.configuration, configuration);
 });
+
+test('ECH evidence and failures stay separate from PQC and configuration', async () => {
+  const { echSummary, setEchConnection } = await import('../.test-dist/services/result.js');
+  const report = { ...diagnostic('classical'), ech: diagnostic('untested') };
+  const configuration = report.ech.configuration;
+  const pqc = structuredClone({ support: report.support, connection: report.connection });
+  assert.equal(echSummary(report).state, 'untested');
+  setEchConnection(report, { state: 'confirmed', detail: 'sni encrypted', algorithms: [] });
+  assert.equal(echSummary(report).label, 'ECHでの通信を確認済');
+  assert.equal(report.ech.support.state, 'supported');
+  assert.equal(report.ech.configuration, configuration);
+  for (const state of ['classical', 'unknown', 'error']) {
+    setEchConnection(report, { state, detail: 'latest observation', algorithms: [] });
+    assert.equal(echSummary(report).state, state);
+    assert.notEqual(echSummary(report).label, 'ECHでの通信を確認済');
+  }
+  assert.deepEqual({ support: report.support, connection: report.connection }, pqc);
+  const unconfirmed = { ...diagnostic('confirmed'), ech: diagnostic('untested') };
+  for (const state of ['classical', 'unknown', 'error']) {
+    setEchConnection(unconfirmed, { state, detail: '', algorithms: [] });
+    assert.equal(unconfirmed.ech.support.state, 'unknown');
+  }
+  setDiagnosticConnection(unconfirmed, {state: 'confirmed', detail: '', algorithms: ['X25519MLKEM768']});
+  assert.equal(unconfirmed.ech.connection.state, 'error');
+});

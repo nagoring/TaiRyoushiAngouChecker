@@ -88,7 +88,7 @@ dialog .notice, .guide-content .notice { color: #805d16; background: #f5eedb; bo
 .windows-guide { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .windows-guide > summary { font-weight: 600; color: #302f2b; }
 .guide-content { padding: 4px 0; color: #302f2b; }
-.browser-list { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--surface); }
+.browser-list { border: 1px solid var(--line); border-radius: 4px; overflow-x: auto; background: var(--surface); }
 .browser-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .browser-table th, .browser-table td { padding: 7px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
 .browser-table thead th { padding-top: 6px; padding-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--gray); }
@@ -96,7 +96,8 @@ dialog .notice, .guide-content .notice { color: #805d16; background: #f5eedb; bo
 .browser-version { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .browser-table .result { display: inline-flex; max-width: none; padding: 4px 8px; font-size: 14px; border-left-width: 4px; }
 .browser-actions { width: 1%; white-space: nowrap; }
-.browser-actions button + button { margin-left: 6px; }
+.browser-actions button { display: block; width: 100%; }
+.browser-actions button + button { margin-top: 5px; }
 .browser-actions button[aria-expanded="true"] { background: var(--gray); }
 .browser-detail-row[hidden] { display: none; }
 .browser-table .browser-detail-row > td { padding: 0; }

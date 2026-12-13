@@ -82,6 +82,14 @@ mod app {
         work(move || diagnostics::browser::test(&id, consent)).await
     }
     #[tauri::command]
+    async fn open_browser_ech(id: String, consent: bool) -> Result<(), String> {
+        work(move || diagnostics::browser::open_ech(&id, consent)).await
+    }
+    #[tauri::command]
+    async fn test_browser_ech(id: String, consent: bool) -> Result<Finding, String> {
+        work(move || diagnostics::browser::test_ech(&id, consent)).await
+    }
+    #[tauri::command]
     fn update_preferences() -> Result<crate::updates::Settings, String> {
         let prefs = crate::updates::preferences()?;
         Ok(crate::updates::Settings {
@@ -158,6 +166,8 @@ mod app {
                 test_schannel,
                 open_browser_trace,
                 test_browser,
+                test_browser_ech,
+                open_browser_ech,
                 frontend_ready,
                 log_action,
                 update_preferences,

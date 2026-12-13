@@ -1,8 +1,8 @@
 import './styles.css';
 import { api, desktop, logStatus, record } from './services/api';
 import { updates, type UpdateInfo } from './services/updates';
-import { parseTrace } from './services/trace';
-import { setDiagnosticConnection } from './services/result';
+import { parseTrace, parseEchTrace } from './services/trace';
+import { setDiagnosticConnection, setEchConnection } from './services/result';
 import { card, browserTable, escape } from './components/card';
 import type { Diagnostic, Finding, Report } from './types';
 
@@ -21,17 +21,17 @@ const automatic = (id: string): boolean => !manualFallback.has(id) && ['Windows'
 function render(): void {
   const all = report ? [report.tls, ...report.browsers] : [];
   const confirmed = all.filter(d => d.connection.state === 'confirmed').length;
-  root.innerHTML = `<header><div><h1>Quantum Check</h1><p>このPCの暗号通信を確認するツール</p></div><span class="readonly">設定変更なし · v0.1.4</span></header>
+  root.innerHTML = `<header><div><h1>Quantum Check</h1><p>このPCの暗号通信を確認するツール</p></div><span class="readonly">設定変更なし · v0.1.5</span></header>
   <main><h2>このPCの通信を調べる</h2>
-  <p class="intro">このPCやブラウザが、量子コンピューターに備えた「耐量子暗号」に対応しているかを調べます。</p>
+  <p class="intro">このPCやブラウザが、量子コンピューターに備えた「耐量子暗号」に対応しているかを調べます。ブラウザの接続先名を隠すECHも別に確認できます。</p>
   ${!desktop ? '<p class="notice">表示プレビューです。PCの検査はデスクトップアプリで実行してください。</p>' : ''}
   <section class="start-box" aria-label="確認の手順"><ol><li><strong>PC情報確認</strong> — OSとインストール済みブラウザを確認します。外部通信はしません。</li><li><strong>通信を確認する</strong> — 普段使うブラウザからチェックしてください。OS標準通信は別に確認できます。通信先を確認してから開始します。</li></ol><button id="diagnose" class="primary" ${busy || !desktop ? 'disabled' : ''}>${busy ? '確認しています…' : 'PC情報確認'}</button></section>
   <div id="message" class="${statusMessage ? statusError ? 'message error' : 'message' : ''}" role="status" aria-live="polite">${escape(statusMessage)}</div>
-  ${report ? `<section class="overview"><h3>${confirmed ? `${confirmed}項目で耐量子暗号対応を確認しました` : 'PCの情報を確認しました'}</h3><p>${confirmed ? '結果は検査した接続・環境についてのものです。' : '次は、下の「通信を確認する」から実際の通信を調べてください。'}「確認できません」は非対応や危険という意味ではありません。</p></section>
+  ${report ? `<section class="overview"><h3>${confirmed ? `${confirmed}項目で耐量子暗号対応を確認しました` : 'PCの情報を確認しました'}</h3><p>${confirmed ? '結果は検査した接続・環境についてのものです。' : '次は、下の「通信を確認する」から実際の通信を調べてください。'}「確認できません」は非対応や危険という意味ではありません。ECHの結果は下の別欄で確認できます。</p></section>
   <div class="system-bar"><span>${escape(`${report.system.os} ${report.system.version} · ${report.system.arch}`)}</span><span>確認日時：${escape(lastDate)}</span></div>
-  <section class="section"><div class="section-heading"><h2>2. ブラウザの通信を確認する</h2><p>Cloudflareのチェッカーを使います。ブラウザを選んでチェックしてください。</p></div>${report.browsers.length ? browserTable(report.browsers) : '<p class="empty">対応するブラウザが標準のインストール先に見つかりませんでした。</p>'}</section>
+  <section class="section"><div class="section-heading"><h2>2. ブラウザの通信を確認する</h2><p>Cloudflareのチェッカーを使います。ブラウザを選び、耐量子暗号とECHをそれぞれチェックしてください。ECHは接続先名を隠す機能で、耐量子暗号とは別の判定です。</p></div>${report.browsers.length ? browserTable(report.browsers) : '<p class="empty">対応するブラウザが標準のインストール先に見つかりませんでした。</p>'}</section>
   <section class="section"><div class="section-heading"><h2>OSの標準通信</h2><p>ブラウザとは別に、OS標準の通信機能を調べます。</p></div>${card(report.tls, 'tls', ['Windows', 'macOS'].includes(report.system.os))}</section>` : ''}
-  <details class="help"><summary>結果の見方（詳細）</summary><p>「耐量子暗号が有効・通信は未確認」は、Windowsの設定一覧で有効な方式を確認した状態です。「耐量子暗号での通信を確認済」は、実際の通信で耐量子暗号の鍵交換を確認した状態です。ブラウザとOS標準通信の結果は別々です。従来方式で通信しただけでは、アプリ自体が未対応とは断定できません。PC全体や電子署名・証明書の安全性を保証する検査ではありません。</p></details>
+  <details class="help"><summary>結果の見方（詳細）</summary><p>「耐量子暗号が有効・通信は未確認」は、Windowsの設定一覧で有効な方式を確認した状態です。「耐量子暗号での通信を確認済」は、実際の通信で耐量子暗号の鍵交換を確認した状態です。ブラウザとOS標準通信の結果は別々です。従来方式で通信しただけでは、アプリ自体が未対応とは断定できません。ECHの「今回の接続先名は平文」は、この接続でECHを使わなかったという意味です。DNS・接続先・ネットワークにも依存するため、ブラウザの非対応とは断定しません。PC全体や電子署名・証明書の安全性を保証する検査ではありません。</p></details>
   <section class="updates-panel"><h2>アプリの更新</h2><p>新しい版の確認はgithub.com、ダウンロードはgithub.comとrelease-assets.githubusercontent.comへ接続します。更新は確認後に承認した場合だけ適用します。</p>
   <label class="update-option"><input id="auto-update-check" type="checkbox" ${checkOnStartup ? 'checked' : ''} ${!desktop || busy ? 'disabled' : ''}>起動時に新しい版を確認する（GitHubへ接続）</label>
   <button id="check-update" ${!desktop || busy ? 'disabled' : ''}>更新を確認</button><p id="update-message" role="status" aria-live="polite">${escape(updateMessage)}</p>
@@ -76,29 +76,34 @@ function updateBrowser(d: Diagnostic, finding: Finding): void {
   setDiagnosticConnection(d, finding);
   lastDate = new Date().toLocaleString('ja-JP');
 }
-function browserDialog(id: string): void {
+function browserDialog(id: string, ech = false): void {
   const d = report?.browsers.find(b => b.id === id);
   if (!d) return;
   const canAuto = automatic(id);
-  const dialog = show(`<h2 id="dialog-title">${escape(d.name)}をチェック</h2>${destination}
-    ${id === 'safari' && manualFallback.has(id) ? `<p>${escape(d.connection.detail)}</p>` : ''}
+  const update = (finding: Finding): void => {
+    if (ech) { setEchConnection(d, finding); lastDate = new Date().toLocaleString('ja-JP'); }
+    else updateBrowser(d, finding);
+  };
+  const dialog = show(`<h2 id="dialog-title">${escape(d.name)}の${ech ? 'ECH' : '耐量子暗号'}をチェック</h2>${ech ? '<p>Cloudflareへ接続し、接続先名の暗号化を確認します。<br><small>https://crypto.cloudflare.com/cdn-cgi/trace</small></p>' : destination}
+    ${ech ? '<p>この接続で接続先名が暗号化されたかをsniで確認します。自動確認は一時環境で行います。普段のプロファイルやDNS設定とは条件が異なり、Firefoxの一時環境では外部DoH通信を無効化しています。普段の設定を調べる場合は手動で確認してください。設定の有効化は行いません。</p>' : ''}
+    ${id === 'safari' && manualFallback.has(id) ? `<p>${escape((ech ? d.ech?.connection : d.connection)?.detail ?? '')}</p>` : ''}
     ${id === 'safari' ? '<p>Safariの自動確認には、Safariの開発者設定で「リモートオートメーションを許可」を有効にしておく必要があります。アプリは設定を変更しません。未設定なら下の手動確認をご利用ください。</p>' : ''}
     ${canAuto ? '<button id="auto-browser" class="primary">チェックを開始する</button>' : '<p>このブラウザは手動で確認します。</p>'}
     <p class="progress" id="dialog-message" role="status" aria-live="polite"></p>
-    <details ${canAuto ? '' : 'open'}><summary>手動で確認する</summary><ol><li>下のボタンでチェックページを開きます。</li><li>ページをすべてコピーして、下の欄に貼り付けます。</li></ol><button id="open-browser">${escape(d.name)}でページを開く</button><label>コピーしたページの内容<textarea id="trace" placeholder="ここに貼り付けてください" maxlength="65536" rows="4"></textarea></label><button id="import-trace">${escape(d.name)}の結果として確認する</button></details>`);
+    <details ${canAuto ? '' : 'open'}><summary>手動で確認する</summary><ol><li>下のボタンでチェックページを開きます。</li><li>${ech ? 'sniの行（例：sni=encrypted）' : 'kexの行'}をコピーして、下の欄に貼り付けます。ページ全体でも確認できます。</li></ol><button id="open-browser">${escape(d.name)}でページを開く</button><label>コピーしたページの内容<textarea id="trace" placeholder="ここに貼り付けてください" maxlength="65536" rows="4"></textarea></label><button id="import-trace">${escape(d.name)}の結果として確認する</button></details>`);
   const status = dialog.querySelector<HTMLParagraphElement>('#dialog-message')!;
   dialog.querySelector('#auto-browser')?.addEventListener('click', () => {
     status.textContent = 'チェックしています…';
     void task(async () => {
       try {
-        updateBrowser(d, await api.browserTest(id, true));
+        update(ech ? await api.browserEch(id, true) : await api.browserTest(id, true));
         message(`${d.name}のチェックが終わりました。`);
       } catch (e) {
-        updateBrowser(d, { state: 'error', detail: String(e), algorithms: [] });
+        update({ state: 'error', detail: String(e), algorithms: [] });
         if (id === 'safari') manualFallback.add(id);
         message(`${d.name}のチェックに失敗しました。「詳細」を確認してください。`, true);
       }
-    }).then(() => { if (id === 'safari' && manualFallback.has(id)) browserDialog(id); });
+    }).then(() => { if (id === 'safari' && manualFallback.has(id)) browserDialog(id, ech); });
   });
   const open = dialog.querySelector<HTMLButtonElement>('#open-browser')!;
   open.addEventListener('click', async () => {
@@ -107,15 +112,16 @@ function browserDialog(id: string): void {
     const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).map(b => [b, b.disabled] as const);
     buttons.forEach(([b]) => b.disabled = true);
     status.textContent = 'ブラウザを開いています…';
-    try { await api.browser(id, true); status.textContent = '開いたページをコピーして、下の欄に貼り付けてください。'; }
+    try { await api.browser(id, true, ech); status.textContent = '開いたページをコピーして、下の欄に貼り付けてください。'; }
     catch (e) { status.textContent = String(e); }
     finally { busy = false; buttons.forEach(([b, disabled]) => b.disabled = disabled); }
   });
   dialog.querySelector('#import-trace')!.addEventListener('click', () => {
-    const result = parseTrace(dialog.querySelector<HTMLTextAreaElement>('#trace')!.value);
-    updateBrowser(d, result);
+    const text = dialog.querySelector<HTMLTextAreaElement>('#trace')!.value;
+    const result = ech ? parseEchTrace(text) : parseTrace(text);
+    update(result);
     void record('browserImport', 'completed', [result.state]);
-      message(`${d.name}の結果を確認しました。`);
+    message(`${d.name}の${ech ? 'ECH' : '耐量子暗号'}の結果を確認しました。`);
     render();
   });
 }
@@ -175,6 +181,7 @@ function bind(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(b => b.addEventListener('click', () => {
     if (!desktop || busy) return;
     if (b.dataset.action === 'browser') browserDialog(b.dataset.id!);
+    else if (b.dataset.action === 'ech') browserDialog(b.dataset.id!, true);
     else if (b.dataset.action === 'browser-details') {
       const row = document.getElementById(`browser-details-${b.dataset.id}`);
       if (!row) return;
@@ -188,7 +195,7 @@ function bind(): void {
   document.querySelector('#recommend')!.addEventListener('click', () => show('<h2 id="dialog-title">結果が気になったら</h2><p>まずはOSとブラウザを、それぞれの公式の更新機能で最新にしてください。会社や学校のPCでは管理者に相談してください。</p><p>「従来の方式で通信」の場合、接続先やVPN・プロキシの影響も考えられます。PQCを使っていないという結果だけで、PCが危険とは判断しません。</p><p>「確認できません」の場合は、各項目に表示された理由を確認してください。このツールが設定を自動変更することはありません。</p>'));
   document.querySelector('#copy')!.addEventListener('click', () => {
     if (!report) return;
-    const text = JSON.stringify({ app: 'Quantum Check 0.1.4', diagnosedAt: lastDate, scope: '鍵交換の検査。PC全体・署名・証明書の保証ではありません。ブラウザの自動確認は一時環境、手動確認はユーザー入力です。', ...report }, null, 2);
+    const text = JSON.stringify({ app: 'Quantum Check 0.1.5', diagnosedAt: lastDate, scope: '鍵交換とブラウザのECHの検査。ECHは接続先名の暗号化であり、PQCとは別の判定です。PC全体・署名・証明書の保証ではありません。ブラウザの自動確認は一時環境、手動確認はユーザー入力です。', ...report }, null, 2);
     const dialog = show(`<h2 id="dialog-title">確認した結果</h2><p>IP・生の通信ログは含みません。コピーできない場合はテキストを選択してコピーできます。</p><textarea id="report-text" rows="10" readonly>${escape(text)}</textarea><button id="clipboard" class="primary">クリップボードにコピーする</button><p id="copy-message" role="status"></p>`);
     const area = dialog.querySelector<HTMLTextAreaElement>('#report-text')!;
     area.select();

@@ -47,3 +47,11 @@ Windowsプラットフォーム設定はbundle.active=false、webviewInstallMode
 ## 更新用成果物
 
 v0.1.4以降は通常配布物のほか、署名付きWindows更新ZIP・Mac app.tar.gz・各.sig・latest.jsonを配布します。CIの署名Secretsと公開手順は[UPDATES.md](UPDATES.md)を参照してください。署名鍵のないPRでは更新用署名を生成しません。
+
+## リリースの案内（v0.1.5以降）
+
+リリース本文の冒頭に、Mac版（Apple SiliconのDMG）とWindows版（x64ポータブルZIP）の2つの直接ダウンロードリンクだけを掲載する。どちらもアプリ内の更新機能を備えた同じ配布アプリであり、「通常版」「自動更新版」という別製品のように案内しない。
+
+更新情報・更新パッケージ・署名はアプリ内部用で、手動ダウンロード不要と明記し、詳細説明を折りたたむ。GitHubのAssetsにも内部用ファイルが並ぶため、DMGとポータブルZIPの表示名は「Mac版（Apple Silicon）」「Windows版（x64 ポータブル）」、内部用ファイルの表示名は「アプリ内部用・手動DL不要：用途」とする。SHA256SUMS.txtは「整合性確認（任意）」とする。ファイル名と更新用URLは既存の更新機能が使うため変更しない。
+
+公開前に両OSのCI成功・署名検証・全配布ファイルのSHA-256一致を確認する。リリース本文はdocs/releases/v<version>.mdを正として、同じ内容をアプリ内更新案内にも含める。

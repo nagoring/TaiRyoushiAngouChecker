@@ -46,3 +46,13 @@ v0.1.1の[GitHub Actions実行48979496628](https://github.com/nagoring/TaiRyoush
 ローカルMacでフロントエンド9件、Rust30件（環境依存ブラウザ試験1件は除外）、別途HTTP転送先制限1件、Vite、Clippy、rustfmtが成功。新しい更新テストは、内容の改ざん・別の署名鍵・署名バージョン不一致、旧版拒否、任意URL拒否、ZIPの想定外ファイル、tarのリンクと親パス、更新差し替え失敗時の旧本体保持を確認する。
 
 プロセスを使うテストは、一時鍵で署名した模擬アプリを作成し、元のプロセスの終了を待って本体を入れ替え、起動確認が届いた場合は完了、起動に失敗した場合は元の本体を復元する。インストール済みのQuantum Checkや外部サーバーは操作しない。Windows向けコア処理はMac上で型チェック・Clippy成功。Windows上での実行はGitHub Actionsで別途確認する。実際の次期リリースを受信する検査とは区別する。
+
+## v0.1.5 ECH追加（2026-12-13）
+
+`npm run build`、`npm test`（フロント11件・Rust 33件成功、環境依存試験1件は通常実行から除外）、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、rustfmtが成功。ループバックを使用する既存テストはサンドボックスのTCP待受制限で失敗するため、ローカル待受を許可した実行で成功を確認した。
+
+ECHのencrypted / plaintext・欠落・重複・未知値・サイズ超過、IPを結果に残さないこと、PQC結果との独立性、失敗時に以前の成功を表示しないこと、設定の根拠を捏造しないこと、通信同意とブラウザID制限を確認する。
+
+追加で `cargo test --manifest-path src-tauri/Cargo.toml --no-default-features mac_browsers_read_local_fixture -- --ignored --nocapture` を実行し、MacのChrome・BraveでローカルHTTP模擬ページからPQCとECHのフィールド取得に成功した。試験サーバーの寿命がブラウザ起動期限より短かった点も修正した。この結果は取得経路の試験であり、実サイトとのECH通信成功を意味しない。
+
+Windows x64向けコア処理のクロス型チェック・Clippyにも成功。Windows実行、Mac Edge・Firefox・SafariのECH取得、Cloudflareとの実通信によるECH判定は未検証。この実装時点の検証では、公開・push・既存配布アプリの入れ替えは行っていない。

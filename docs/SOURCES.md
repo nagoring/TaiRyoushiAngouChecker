@@ -32,3 +32,11 @@
 [URLSession authentication challenge delegate](https://developer.apple.com/documentation/foundation/urlsessiontaskdelegate/urlsession%28_%3Atask%3Adidreceive%3Acompletionhandler%3A%29?language=objc)（2026-12-13確認）：セッション用認証ハンドラーを実装していない場合、クライアント証明書等もタスク用ハンドラーへ渡される。診断ではサーバー証明書の既定検証以外の認証要求を拒否する。
 
 [Tauri Updaterの署名形式](https://v2.tauri.app/plugin/updater/)（2026-12-13確認）：署名用公開鍵をアプリへ組み込む。Tauri CLIの--app-version付き署名と、minisignの検証済みtrusted commentに含まれるversionを照合する。本アプリはWindowsのポータブル要件と権限昇格を行わない要件に合わせ、本体差し替えを専用ヘルパーで行う。標準インストーラーは実行しない。
+
+## ECH（2026-12-13確認）
+
+- [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html)：ECHはClientHello内の接続先名などを暗号化するTLS拡張。PQC鍵交換の使用とは別に判定する。
+- [Cloudflare ECH Protocol](https://developers.cloudflare.com/ssl/edge-certificates/ech/)：ECHにはDNSのHTTPSレコード内の構成情報が必要。DNS・ネットワーク側の制限でECHを利用できなくなるため、平文接続をブラウザ非対応の根拠にしない。
+- [IETF 127 DINRGのECH測定資料](https://datatracker.ietf.org/meeting/127/materials/slides-127-dinrg-ech-at-scale-centralization-and-privileged-linkability-00)：Cloudflare固有のサーバー側観測 `sni=encrypted` を確認方法として記載。アプリは固定の `https://crypto.cloudflare.com/cdn-cgi/trace` の `sni=encrypted` / `plaintext` のみを既知値として扱い、それ以外・欠落・重複を判定不能とする。これは暗号ハンドシェイクをパケット解析する検査ではない。
+
+自動チェックは既存のCDP・BiDi・Safari WebDriverで取得フィールドを `sni` に切り替える。CDP/BiDi/WebDriverでページ全体やIPをRustへ渡さない。WindowsのChrome・Braveの既存dump-dom経路では取得ページから固定フィールドだけを結果へ残し、生出力は保存しない。外部DoHを有効化したり普段のDNS・ブラウザ設定を変更したりしない。

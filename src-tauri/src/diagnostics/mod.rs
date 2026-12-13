@@ -1,4 +1,5 @@
 pub mod browser;
+pub mod ech;
 pub mod macos;
 pub mod ssh;
 pub mod tls;

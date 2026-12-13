@@ -38,3 +38,19 @@ export function resultSummary(d: Diagnostic): { state: State; label: string } {
   }
   return { state: 'unknown', label: '確認できませんでした' };
 }
+
+export function setEchConnection(d: Diagnostic, finding: Finding): void {
+  if (!d.ech) return;
+  d.ech.connection = finding;
+  if (finding.state === 'confirmed') d.ech.support = {
+    state: 'supported', detail: 'このブラウザのチェック結果からECH対応を確認しました。一時環境と普段の設定は区別してください', algorithms: [],
+  };
+}
+
+export function echSummary(d: Diagnostic): {state: State; label: string} {
+  const state = d.ech?.connection.state ?? 'untested';
+  if (state === 'confirmed') return { state, label: 'ECHでの通信を確認済' };
+  if (state === 'classical') return { state, label: '今回の接続先名は平文' };
+  if (state === 'untested') return { state, label: 'ECH：未確認' };
+  return { state, label: 'ECHを確認できませんでした' };
+}

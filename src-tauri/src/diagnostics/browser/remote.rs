@@ -116,6 +116,7 @@ pub(super) fn run(
     destination: &str,
     firefox: bool,
     cloudflare: bool,
+    kind: super::TraceKind,
 ) -> Result<Finding, String> {
     let profile = PrivateProfile::create()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
@@ -155,7 +156,7 @@ pub(super) fn run(
             "--metrics-recording-only",
             "--disable-features=OptimizationHints,MediaRouter",
             if cloudflare {
-                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE www.cloudflare.com"
+                kind.resolver_rules()
             } else {
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
             },
@@ -223,13 +224,11 @@ pub(super) fn run(
         };
         if let Some(error) = navigation["errorText"].as_str() {
             return Ok(super::page_load_error(error).unwrap_or_else(|| {
-                Finding::unknown(
-                    "チェック先への接続に失敗しました。耐量子暗号の未対応を意味しません",
-                )
+                Finding::unknown("チェック先への接続に失敗しました。暗号機能の未対応を意味しません")
             }));
         }
-        // Return only kex lines. Never transfer IP, cookies, history or page text.
-        let expression = format!("(() => {{ if (location.href !== {} || document.readyState !== 'complete') return null; const p = document.querySelectorAll('pre'); if (p.length !== 1 || p[0].textContent.length > 65536) return ''; return p[0].textContent.split(/\\r?\\n/).filter(s => s.startsWith('kex=')).join('\\n'); }})()", serde_json::to_string(destination).map_err(|_| "診断URLが不正です")?);
+        // Return only the requested diagnostic field. Never transfer IP, cookies, history or page text.
+        let expression = format!("(() => {{ if (location.href !== {} || document.readyState !== 'complete') return null; const p = document.querySelectorAll('pre'); if (p.length !== 1 || p[0].textContent.length > 65536) return ''; return p[0].textContent.split(/\\r?\\n/).filter(s => s.startsWith('{}')).join('\\n'); }})()", serde_json::to_string(destination).map_err(|_| "診断URLが不正です")?, kind.field());
         loop {
             if Instant::now() >= deadline {
                 return Err("診断ページの読み込みがタイムアウトしました".into());
@@ -243,7 +242,7 @@ pub(super) fn run(
                 )?
             };
             if let Some(trace) = evaluated["result"]["value"].as_str() {
-                let mut result = super::super::tls::parse_trace(trace);
+                let mut result = kind.parse(trace);
                 result.detail = format!(
                     "自動確認（一時環境）：{}。普段のプロファイル・拡張機能は使用していません",
                     result.detail
@@ -288,7 +287,7 @@ user_pref("network.proxy.http", "127.0.0.1");
 user_pref("network.proxy.http_port", 9);
 user_pref("network.proxy.ssl", "127.0.0.1");
 user_pref("network.proxy.ssl_port", 9);
-user_pref("network.proxy.no_proxies_on", "www.cloudflare.com,127.0.0.1,localhost");
+user_pref("network.proxy.no_proxies_on", "www.cloudflare.com,crypto.cloudflare.com,127.0.0.1,localhost");
 "#;
 
 #[cfg(test)]

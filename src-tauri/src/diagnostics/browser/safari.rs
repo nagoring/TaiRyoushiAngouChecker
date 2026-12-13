@@ -87,7 +87,7 @@ impl Drop for Session {
     }
 }
 
-pub(super) fn run() -> Result<Finding, String> {
+pub(super) fn run(kind: super::TraceKind) -> Result<Finding, String> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|_| SETUP)?;
     let port = listener.local_addr().map_err(|_| SETUP)?.port();
     drop(listener);
@@ -125,10 +125,10 @@ pub(super) fn run() -> Result<Finding, String> {
         .to_owned();
     let session = Session { port, id };
     session.call("timeouts", json!({"pageLoad":12000,"script":5000}))?;
-    session.call("url", json!({"url":super::super::tls::TRACE}))?;
-    let expression = format!("if (location.href !== {}) return null; const p = document.querySelectorAll('pre'); if (p.length !== 1 || p[0].textContent.length > 65536) return null; return p[0].textContent.split(/\\r?\\n/).filter(s => s.startsWith('kex=')).join('\\n');", serde_json::to_string(super::super::tls::TRACE).map_err(|_| SETUP)?);
+    session.call("url", json!({"url":kind.destination()}))?;
+    let expression = format!("if (location.href !== {}) return null; const p = document.querySelectorAll('pre'); if (p.length !== 1 || p[0].textContent.length > 65536) return null; return p[0].textContent.split(/\\r?\\n/).filter(s => s.startsWith('{}')).join('\\n');", serde_json::to_string(kind.destination()).map_err(|_| SETUP)?, kind.field());
     let value = session.call("execute/sync", json!({"script":expression,"args":[]}))?;
-    let mut finding = super::super::tls::parse_trace(value.as_str().unwrap_or(""));
+    let mut finding = kind.parse(value.as_str().unwrap_or(""));
     finding.detail = format!(
         "Safari自動確認（専用のオートメーション環境）：{}。普段のウィンドウとは別の結果です",
         finding.detail
