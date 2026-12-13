@@ -1,5 +1,5 @@
 use crate::{
-    models::{Diagnostic, Finding},
+    models::{BrowserCheck, Diagnostic, Finding},
     security,
 };
 #[cfg(any(windows, target_os = "macos"))]
@@ -117,7 +117,7 @@ pub fn detect() -> Vec<Diagnostic> {
         let mut d=Diagnostic::new(b.id,b.name); d.version=version(&p);
         d.support=Finding::unknown("バージョンだけではPQC対応を断定しません。ブラウザで実通信を確認してください");
         d.ech=Some(crate::models::Assessment {
-            support: Finding::unknown("バージョンだけではECH対応を断定しません"),
+            support: Finding::unknown("ECH使用状況不明"),
             configuration: Finding::unknown("普段のプロファイル・DNS・組織ポリシーのECH設定は自動判定しません"),
             connection: Finding::untested(),
         });
@@ -126,7 +126,7 @@ pub fn detect() -> Vec<Diagnostic> {
         d.notes.push(if b.id == "safari" {
             "Safariの自動確認には開発者設定の「リモートオートメーションを許可」が必要です。アプリは設定を変更しません。無効な場合は手動確認をご利用ください"
         } else if automatic_supported(b.id) {
-            "Cloudflareのチェッカーを使い、このブラウザの一時環境で鍵交換方式を自動確認します。コピーや入力は不要です"
+            "Cloudflareのチェッカーを使い、このブラウザの一時環境で鍵交換方式とECHをまとめて自動確認します。コピーや入力は不要です"
         } else {
             "手動確認では、このブラウザで開いたCloudflareページのkex行を入力してください。他アプリの結果とは区別します"
         }.into()); d
@@ -155,9 +155,10 @@ impl TraceKind {
     pub(super) fn resolver_rules(self) -> &'static str {
         match self {
             Self::Pqc => "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE www.cloudflare.com",
-            Self::Ech => "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE crypto.cloudflare.com",
+            Self::Ech => "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE www.cloudflare.com",
         }
     }
+    #[cfg(test)]
     pub(super) fn field(self) -> &'static str {
         match self {
             Self::Pqc => "kex=",
@@ -169,6 +170,33 @@ impl TraceKind {
             Self::Pqc => super::tls::parse_trace(text),
             Self::Ech => super::ech::parse_trace(text),
         }
+    }
+}
+impl BrowserCheck {
+    pub fn parse_trace(text: &str) -> Self {
+        Self {
+            pqc: super::tls::parse_trace(text),
+            ech: super::ech::parse_trace(text),
+        }
+    }
+    pub(super) fn failure(finding: Finding) -> Self {
+        Self {
+            pqc: finding.clone(),
+            ech: finding,
+        }
+    }
+    pub(super) fn context(mut self, description: &str) -> Self {
+        for finding in [&mut self.pqc, &mut self.ech] {
+            finding.detail = format!("{description}：{}", finding.detail);
+        }
+        self
+    }
+}
+#[cfg(any(windows, test))]
+fn parse_dom_checks(html: &str) -> BrowserCheck {
+    BrowserCheck {
+        pqc: parse_dom_kind(html, TraceKind::Pqc),
+        ech: parse_dom_kind(html, TraceKind::Ech),
     }
 }
 pub fn parse_dom(html: &str) -> Finding {
@@ -284,12 +312,22 @@ fn headless_page_error(stderr: &str) -> Option<Finding> {
 }
 
 pub fn test(id: &str, consent: bool) -> Result<Finding, String> {
-    test_kind(id, consent, TraceKind::Pqc)
+    test_kind(id, consent, TraceKind::Pqc).map(|checks| checks.pqc)
 }
 pub fn test_ech(id: &str, consent: bool) -> Result<Finding, String> {
-    test_kind(id, consent, TraceKind::Ech)
+    let mut finding = test_kind(id, consent, TraceKind::Ech)?.ech;
+    finding.detail = format!("{}（接続先：{}）", finding.detail, super::ech::TRACE);
+    Ok(finding)
 }
-fn test_kind(id: &str, consent: bool, kind: TraceKind) -> Result<Finding, String> {
+pub fn test_both(id: &str, consent: bool) -> Result<BrowserCheck, String> {
+    test_kind(id, consent, TraceKind::Pqc).map(|checks| {
+        checks.context(&format!(
+            "接続先：{}（同じ応答のkexとsniを判定）",
+            super::tls::TRACE
+        ))
+    })
+}
+fn test_kind(id: &str, consent: bool, kind: TraceKind) -> Result<BrowserCheck, String> {
     if !consent {
         return Err("Cloudflareへの通信に同意してください".into());
     }
@@ -344,7 +382,7 @@ fn run_isolated(
     destination: &str,
     cloudflare: bool,
     kind: TraceKind,
-) -> Result<Finding, String> {
+) -> Result<BrowserCheck, String> {
     let profile = PrivateProfile::create()?;
     let profile_arg = format!("--user-data-dir={}", profile.path.display());
     let output = security::run_browser(
@@ -384,13 +422,13 @@ fn run_isolated(
     let output = output?;
     if output.stdout.trim().is_empty() {
         if let Some(error) = headless_page_error(&output.stderr) {
-            return Ok(error);
+            return Ok(BrowserCheck::failure(error));
         }
     }
     if !output.success {
         return Err("ブラウザの自動確認に失敗しました。手動確認をお試しください".into());
     }
-    let result = parse_dom_kind(&output.stdout, kind);
+    let result = parse_dom_checks(&output.stdout);
     Ok(result)
 }
 
@@ -411,6 +449,7 @@ pub fn probe_local_fixture(id: &str) -> Result<Finding, String> {
         false,
         TraceKind::Pqc,
     )
+    .map(|checks| checks.pqc)
 }
 
 #[cfg(all(any(windows, target_os = "macos"), any(debug_assertions, test)))]
@@ -419,6 +458,27 @@ pub fn probe_local_http(id: &str) -> Result<Finding, String> {
 }
 #[cfg(all(any(windows, target_os = "macos"), any(debug_assertions, test)))]
 fn probe_local_http_kind(id: &str, kind: TraceKind) -> Result<Finding, String> {
+    probe_local_http_trace(
+        id,
+        kind,
+        "ip=192.0.2.1\nkex=X25519MLKEM768\nsni=encrypted\n",
+    )
+}
+#[cfg(all(any(windows, target_os = "macos"), any(debug_assertions, test)))]
+fn probe_local_http_trace(
+    id: &str,
+    kind: TraceKind,
+    trace: &'static str,
+) -> Result<Finding, String> {
+    let checks = probe_local_http_checks(id, trace)?;
+    Ok(match kind {
+        TraceKind::Pqc => checks.pqc,
+        TraceKind::Ech => checks.ech,
+    })
+}
+#[cfg(all(any(windows, target_os = "macos"), any(debug_assertions, test)))]
+fn probe_local_http_checks(id: &str, trace: &'static str) -> Result<BrowserCheck, String> {
+    let kind = TraceKind::Pqc;
     use std::io::{Read, Write};
     if !matches!(id, "chrome" | "edge" | "brave" | "firefox") || !automatic_supported(id) {
         return Err("Unsupported local fixture browser".into());
@@ -460,7 +520,7 @@ fn probe_local_http_kind(id: &str, kind: TraceKind) -> Result<Finding, String> {
                     continue;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(800));
-                let body = "ip=192.0.2.1\nkex=X25519MLKEM768\nsni=encrypted\n";
+                let body = trace;
                 let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                 return stream.write_all(response.as_bytes()).is_ok();
             }
@@ -480,11 +540,13 @@ fn probe_local_http_kind(id: &str, kind: TraceKind) -> Result<Finding, String> {
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let served = server.join().map_err(|_| "Fixture worker failed")?;
     let mut result = result?;
-    result.detail.push_str(if served {
-        "; localFixtureServed=true"
-    } else {
-        "; localFixtureServed=false"
-    });
+    for finding in [&mut result.pqc, &mut result.ech] {
+        finding.detail.push_str(if served {
+            "; localFixtureServed=true"
+        } else {
+            "; localFixtureServed=false"
+        });
+    }
     Ok(result)
 }
 
@@ -620,7 +682,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pqc_and_ech_compare_the_same_destination_with_different_fields() {
+        assert_eq!(TraceKind::Ech.destination(), TraceKind::Pqc.destination());
+        assert_eq!(
+            TraceKind::Ech.destination(),
+            "https://www.cloudflare.com/cdn-cgi/trace"
+        );
+        assert_eq!(TraceKind::Ech.field(), "sni=");
+        assert_eq!(TraceKind::Pqc.field(), "kex=");
+    }
+
+    #[test]
     fn automatic_check_requires_consent_and_supported_browser() {
+        assert!(test_both("chrome", false).is_err());
+        assert!(test_both("unknown", true).is_err());
         assert!(test("chrome", false).is_err());
         assert!(test_ech("chrome", false).is_err());
         assert!(test_ech("unknown", true).is_err());
@@ -673,21 +748,44 @@ mod tests {
             if location(browser).is_none() {
                 continue;
             }
-            let result = probe_local_http(id).unwrap();
-            assert_eq!(
-                result.state,
-                crate::models::State::Confirmed,
-                "{id}: {}",
-                result.detail
-            );
-            assert_eq!(result.algorithms, ["X25519MLKEM768"]);
-            assert!(result.detail.contains("localFixtureServed=true"));
-            let ech = probe_local_http_kind(id, TraceKind::Ech).unwrap();
-            assert_eq!(ech.state, crate::models::State::Confirmed);
-            assert!(ech.algorithms.is_empty());
-            assert!(ech.detail.contains("localFixtureServed=true"));
-            assert!(!serde_json::to_string(&ech).unwrap().contains("192.0.2.1"));
-            eprintln!("local PQC and ECH fixtures passed: {id}");
+            for (trace, pqc, ech) in [
+                (
+                    "ip=192.0.2.1\nkex=X25519MLKEM768\nsni=encrypted\n",
+                    crate::models::State::Confirmed,
+                    crate::models::State::Confirmed,
+                ),
+                (
+                    "ip=192.0.2.1\nkex=X25519MLKEM768\nsni=plaintext\n",
+                    crate::models::State::Confirmed,
+                    crate::models::State::Classical,
+                ),
+                (
+                    "kex=X25519\nsni=encrypted\n",
+                    crate::models::State::Classical,
+                    crate::models::State::Confirmed,
+                ),
+                (
+                    "kex=X25519MLKEM768\n",
+                    crate::models::State::Confirmed,
+                    crate::models::State::Unknown,
+                ),
+                (
+                    "sni=plaintext\n",
+                    crate::models::State::Unknown,
+                    crate::models::State::Classical,
+                ),
+            ] {
+                // The fixture server serves exactly one response, then closes.
+                let checks = probe_local_http_checks(id, trace).unwrap();
+                assert_eq!(checks.pqc.state, pqc, "{id}: {}", checks.pqc.detail);
+                assert_eq!(checks.ech.state, ech, "{id}: {}", checks.ech.detail);
+                assert!(checks.pqc.detail.contains("localFixtureServed=true"));
+                assert!(checks.ech.detail.contains("localFixtureServed=true"));
+                assert!(!serde_json::to_string(&checks)
+                    .unwrap()
+                    .contains("192.0.2.1"));
+            }
+            eprintln!("single-response combined PQC/ECH fixtures passed: {id}");
             checked += 1;
         }
         assert!(checked > 0, "No supported browsers installed");
@@ -708,7 +806,8 @@ mod tests {
                 false,
                 TraceKind::Pqc,
             )
-            .unwrap();
+            .unwrap()
+            .pqc;
             assert_eq!(
                 result.state,
                 crate::models::State::Confirmed,
@@ -726,6 +825,43 @@ mod tests {
             .file_name()
             .to_string_lossy()
             .starts_with("browser-check-")));
+    }
+
+    #[test]
+    fn one_page_yields_independent_pqc_and_ech_results() {
+        use crate::models::State;
+        for (text, pqc, ech) in [
+            (
+                "kex=X25519MLKEM768\nsni=plaintext",
+                State::Confirmed,
+                State::Classical,
+            ),
+            (
+                "kex=X25519\nsni=encrypted",
+                State::Classical,
+                State::Confirmed,
+            ),
+            ("kex=X25519MLKEM768", State::Confirmed, State::Unknown),
+            ("sni=encrypted", State::Unknown, State::Confirmed),
+            (
+                "kex=X25519MLKEM768\nsni=encrypted\nsni=plaintext",
+                State::Confirmed,
+                State::Unknown,
+            ),
+            (
+                "kex=X25519MLKEM768\nkex=X25519\nsni=encrypted",
+                State::Unknown,
+                State::Confirmed,
+            ),
+            ("", State::Unknown, State::Unknown),
+        ] {
+            let checks = parse_dom_checks(&format!("<pre>ip=192.0.2.1\n{text}</pre>"));
+            assert_eq!(checks.pqc.state, pqc);
+            assert_eq!(checks.ech.state, ech);
+            assert!(!serde_json::to_string(&checks)
+                .unwrap()
+                .contains("192.0.2.1"));
+        }
     }
 
     #[test]

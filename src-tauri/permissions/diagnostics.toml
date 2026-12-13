@@ -6,4 +6,4 @@ commands.allow = ["diagnose", "test_schannel", "open_browser_trace", "test_brows
 [[permission]]
 identifier = "updates"
 description = "Fixed GitHub update checks and signed in-place application updates with consent"
-commands.allow = ["update_preferences", "set_update_preferences", "check_update", "install_update"]
+commands.allow = ["update_status", "check_update", "install_update"]

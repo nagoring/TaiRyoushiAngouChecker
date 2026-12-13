@@ -1,9 +1,9 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-export interface UpdateInfo { version: string; currentVersion: string; notes: string }
+import type { UpdateInfo } from '../types';
+export type { UpdateInfo } from '../types';
 export interface UpdateProgress { phase: 'downloading'|'verifying'|'restarting'; downloaded: number; total: number|null }
 export const updates = {
-  preferences: () => invoke<{checkOnStartup:boolean;lastResult:'success'|'rolled-back'|'failed'|null}>('update_preferences'),
-  setPreferences: (checkOnStartup:boolean) => invoke<void>('set_update_preferences', {checkOnStartup}),
+  status: () => invoke<'success'|'rolled-back'|'failed'|null>('update_status'),
   check: () => invoke<UpdateInfo|null>('check_update', {consent:true}),
   install: (onProgress:(value:UpdateProgress)=>void) => {
     const progress = new Channel<UpdateProgress>();

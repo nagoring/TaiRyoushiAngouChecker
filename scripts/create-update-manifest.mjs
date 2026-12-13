@@ -14,7 +14,7 @@ for (const name of files) {
   platforms[item.platform] = { url: item.url, signature: item.signature };
 }
 if (Object.keys(platforms).length !== 2) throw new Error('Both signed updater packages are required');
-const notes = readFileSync(`docs/releases/v${version}.md`, 'utf8');
+const notes = readFileSync(`docs/updates/v${version}.txt`, 'utf8');
 if (Buffer.byteLength(notes, 'utf8') > 8192) throw new Error('Update release notes exceed the application limit');
 mkdirSync('dist-updates', { recursive: true });
 writeFileSync('dist-updates/latest.json', JSON.stringify({ version, notes, pub_date: new Date().toISOString(), platforms }, null, 2));

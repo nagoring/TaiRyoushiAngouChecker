@@ -1,5 +1,5 @@
 //! Fixed diagnostic commands against a dedicated, short-lived local browser.
-use super::{Finding, PrivateProfile};
+use super::{BrowserCheck, Finding, PrivateProfile};
 use crate::security::BrowserSession;
 use serde_json::{json, Value};
 use std::{
@@ -117,7 +117,7 @@ pub(super) fn run(
     firefox: bool,
     cloudflare: bool,
     kind: super::TraceKind,
-) -> Result<Finding, String> {
+) -> Result<BrowserCheck, String> {
     let profile = PrivateProfile::create()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .map_err(|_| "自動取得用のローカル接続を準備できません")?;
@@ -175,7 +175,10 @@ pub(super) fn run(
         args
     };
     drop(listener);
+    #[cfg(windows)]
     let browser = BrowserSession::start(path, &args)?;
+    #[cfg(target_os = "macos")]
+    let browser = BrowserSession::start_application(path, &args)?;
     let deadline = Instant::now() + Duration::from_secs(25);
     let result = (|| {
         let mut channel = loop {
@@ -223,12 +226,16 @@ pub(super) fn run(
             channel.call("Page.navigate", json!({"url":destination}))?
         };
         if let Some(error) = navigation["errorText"].as_str() {
-            return Ok(super::page_load_error(error).unwrap_or_else(|| {
-                Finding::unknown("チェック先への接続に失敗しました。暗号機能の未対応を意味しません")
-            }));
+            return Ok(BrowserCheck::failure(
+                super::page_load_error(error).unwrap_or_else(|| {
+                    Finding::unknown(
+                        "チェック先への接続に失敗しました。暗号機能の未対応を意味しません",
+                    )
+                }),
+            ));
         }
-        // Return only the requested diagnostic field. Never transfer IP, cookies, history or page text.
-        let expression = format!("(() => {{ if (location.href !== {} || document.readyState !== 'complete') return null; const p = document.querySelectorAll('pre'); if (p.length !== 1 || p[0].textContent.length > 65536) return ''; return p[0].textContent.split(/\\r?\\n/).filter(s => s.startsWith('{}')).join('\\n'); }})()", serde_json::to_string(destination).map_err(|_| "診断URLが不正です")?, kind.field());
+        // Return only kex and sni from the same loaded page. Never transfer IP, cookies, history or page text.
+        let expression = format!("(() => {{ if (location.href !== {} || document.readyState !== 'complete') return null; const p = document.querySelectorAll('pre'); if (p.length !== 1 || p[0].textContent.length > 65536) return ''; return p[0].textContent.split(/\\r?\\n/).filter(s => s.startsWith('kex=') || s.startsWith('sni=')).join('\\n'); }})()", serde_json::to_string(destination).map_err(|_| "診断URLが不正です")?);
         loop {
             if Instant::now() >= deadline {
                 return Err("診断ページの読み込みがタイムアウトしました".into());
@@ -242,17 +249,13 @@ pub(super) fn run(
                 )?
             };
             if let Some(trace) = evaluated["result"]["value"].as_str() {
-                let mut result = kind.parse(trace);
-                result.detail = format!(
-                    "自動確認（一時環境）：{}。普段のプロファイル・拡張機能は使用していません",
-                    result.detail
-                );
-                return Ok(result);
+                return Ok(BrowserCheck::parse_trace(trace)
+                    .context("自動確認（一時環境・普段のプロファイルと拡張機能は不使用）"));
             }
             std::thread::sleep(Duration::from_millis(100));
         }
     })();
-    drop(browser);
+    browser.close()?;
     profile.cleanup()?;
     result
 }
@@ -287,7 +290,7 @@ user_pref("network.proxy.http", "127.0.0.1");
 user_pref("network.proxy.http_port", 9);
 user_pref("network.proxy.ssl", "127.0.0.1");
 user_pref("network.proxy.ssl_port", 9);
-user_pref("network.proxy.no_proxies_on", "www.cloudflare.com,crypto.cloudflare.com,127.0.0.1,localhost");
+user_pref("network.proxy.no_proxies_on", "www.cloudflare.com,127.0.0.1,localhost");
 "#;
 
 #[cfg(test)]

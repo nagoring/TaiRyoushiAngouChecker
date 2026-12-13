@@ -56,3 +56,41 @@ ECHのencrypted / plaintext・欠落・重複・未知値・サイズ超過、IP
 追加で `cargo test --manifest-path src-tauri/Cargo.toml --no-default-features mac_browsers_read_local_fixture -- --ignored --nocapture` を実行し、MacのChrome・BraveでローカルHTTP模擬ページからPQCとECHのフィールド取得に成功した。試験サーバーの寿命がブラウザ起動期限より短かった点も修正した。この結果は取得経路の試験であり、実サイトとのECH通信成功を意味しない。
 
 Windows x64向けコア処理のクロス型チェック・Clippyにも成功。Windows実行、Mac Edge・Firefox・SafariのECH取得、Cloudflareとの実通信によるECH判定は未検証。この実装時点の検証では、公開・push・既存配布アプリの入れ替えは行っていない。
+
+## 更新画面の改善（ローカル実装・未公開）
+
+更新確認を手動のみに変更し、起動時の設定読込・保存コマンドとチェックボックスを削除した。旧updates.jsonは参照・削除しない。アプリ内の変更内容はdocs/updates/v<version>.txtから生成し、GitHubリリース本文と分ける。
+
+ビルド、フロント12件・Rust33件、Clippy、rustfmtが成功。外部の更新情報にHTMLや属性のような文字列が含まれても、テキストとして表示する回帰テストを追加した。更新マニフェストに短いアプリ用テキストだけが入ることを、両OSの既存署名メタデータを使って確認した（公開先のマニフェストは変更していない）。
+
+localhostの表示確認用ページで、チェックボックスがないこと、版番号・変更内容の枠・更新操作の区切りを視覚確認した。表示用サンプルから通信や更新操作は行わず、ページとサーバーは確認後に削除・停止した。WindowsのGUI実行は未確認。
+
+## ECHの比較先とplaintext判定（ローカル修正・未公開）
+
+利用者が確認したwww.cloudflare.com/cdn-cgi/traceと、旧ECH自動診断先crypto.cloudflare.com/cdn-cgi/traceが異なっていた。接続先・一時プロファイルが異なる結果を同じ結果として比較しない。今後の診断先はPQC/ECHともwww.cloudflare.comへ統一し、詳細に既知のsni値と接続先を表示する。自動診断は引き続き普段のプロファイルと別条件であり、ブラウザ全体のECH設定を確認した結果ではない。
+
+共通入力tests/fixtures/ech-cases.jsonをRust・TypeScript両方から読み、encrypted、plaintext、欠落、未知値、重複、末尾の不正なバックスラッシュを確認する。tests/ech.test.mjsでは入力→解析→状態更新→一覧/詳細HTMLまで通し、前回が有効・PQCが確認済みでもplaintextがECH有効として表示されないことを検証する。
+
+ビルド、フロント21件・Rust35件（環境依存1件は通常実行から除外）、Clippy・rustfmt成功。別途、ローカル模擬HTTP応答をChrome・Braveで実際に取得し、encryptedはconfirmed、plaintextはclassicalになることを確認した。これは実ブラウザの取得経路の検証であり、実サイトとのECH成立の検証とは区別する。OSの設定や普段のブラウザプロファイルは変更していない。
+
+## ブラウザのPQC/ECH同時確認（ローカル修正・未公開）
+
+ブラウザの自動確認IPCは1回でBrowserCheck（pqc/ech）を返す。同じページのkex/sniだけを一度に取得し、手動確認も1回の貼り付けを両方の解析器へ渡す。片方の欠落・重複・未知値はその項目だけ判定不能とする。通信自体の失敗は両方へ反映し、以前の成功で上書きしない。
+
+ビルド、フロント22件・Rust36件、Clippy・rustfmt、Windows x64向けコアのクロス型チェックが成功。Chrome/Braveの専用一時環境では、1回だけ応答して終了する模擬サーバーで、PQC/ECHの有効・未使用の組み合わせと片方の欠落の5ケースを確認した。Safari・Windowsの実行は未検証。実サイトのECH成立の確認ではない。
+
+## macOSのアプリ管理通知への対策（ローカル修正・未公開）
+
+利用者のChromeチェック時に「アプリの変更がMacで阻止」の通知が出た。保護された.app内の実行ファイルを直接起動する経路が原因候補のため、MacのChrome/Edge/Brave/FirefoxはNSWorkspace.openApplication（LaunchServices）へ変更した。既存インスタンスの再利用を禁止し、新規PID・バンドル/実行ファイルURL・独立したプロセスグループ・カーネル開始時刻を確認する。SafariのsafaridriverとWindowsのJob Object経路は維持。OS権限を変更せず、起動・終了を確認できなければ失敗として扱う。
+
+npm run build、npm test（フロント22件・Rust36件）、Clippy・rustfmt、Windows x64コアのクロス型チェックが成功。Chrome/Braveは標準API起動で同じ1回のローカル模擬応答からPQC/ECHを取得する5ケースと終了確認に成功した。native/browser-test.mではテスト用sleepプロセスだけを使い、偽の開始時刻では終了させず、一致する所有プロセスだけを終了させることを検証した。Mac CIにもこのネイティブ試験を追加。
+
+これらは起動・診断・所有権保護の検証であり、利用者の権限が拒否された検証版.appで通知が消えたことの確認とは別。利用者環境での再確認が必要。TCCの設定変更・許可追加・保護無効化は行っていない。
+
+## チェック前の表示簡素化（ローカル修正・未公開）
+
+チェック前は未チェックと目的の1行だけにし、共通の制約は閉じたヘルプへ移動。チェック後の失敗理由は表示を維持し、通信の取得根拠とWindows設定ガイドは折りたたむ。tests/card.test.mjsで初期表示の冗長な文言除去、失敗理由の保持、Windows設定情報へのアクセスを検証。npm run build、npm test（フロント25件・Rust36件）、Clippy・rustfmt成功。localhostの表示専用サンプルで画面を確認し、診断や外部通信は行っていない。
+
+## v0.1.6（2026-12-13）
+
+上の未公開節（更新画面、ECHの比較先、PQC/ECH同時確認、macOSの起動方法、チェック前の表示、チェックダイアログの配置）をこの版に含める。各節の検証は実装時点の結果であり、アプリ管理の通知が利用者環境で消えたことは未確認のまま。公開前の再実行では、npm test（フロント25件・Rust 36件成功、環境依存1件は除外）、rustfmt、Clippy が成功した。

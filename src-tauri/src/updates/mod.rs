@@ -36,17 +36,6 @@ pub struct Manifest {
     pub pub_date: Option<String>,
     pub platforms: std::collections::BTreeMap<String, Asset>,
 }
-#[derive(Clone, Serialize, Deserialize, Debug)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Preferences {
-    pub check_on_startup: bool,
-}
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Settings {
-    pub check_on_startup: bool,
-    pub last_result: Option<&'static str>,
-}
 #[derive(Clone, Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
@@ -188,50 +177,5 @@ pub fn write_new(path: &Path, data: &[u8]) -> io::Result<()> {
 pub fn safe_relative(path: &Path) -> bool {
     path.components().all(|p| matches!(p, Component::Normal(_))) && path.components().count() <= 32
 }
-pub fn preference_path() -> Result<PathBuf, String> {
-    #[cfg(windows)]
-    let root = crate::portable::prepare().map_err(|_| "dataフォルダを利用できません")?;
-    #[cfg(not(windows))]
-    let root = {
-        let home = std::env::var_os("HOME").ok_or("設定の保存先を確認できません")?;
-        let root = PathBuf::from(home).join("Library/Application Support/app.nago.quantumcheck");
-        std::fs::create_dir_all(&root).map_err(|_| "設定フォルダを作成できません")?;
-        root
-    };
-    ordinary(&root).map_err(|_| "設定フォルダのリンクは利用できません")?;
-    Ok(root.join("updates.json"))
-}
-pub fn preferences() -> Result<Preferences, String> {
-    let path = preference_path()?;
-    match read_bounded(&path, 4096) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|_| "更新設定を読み取れません。自動確認は行いません".into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Preferences {
-            check_on_startup: false,
-        }),
-        Err(_) => Err("更新設定を読み取れません。自動確認は行いません".into()),
-    }
-}
-pub fn save_preferences(value: bool) -> Result<(), String> {
-    let path = preference_path()?;
-    if path.exists() {
-        ordinary(&path).map_err(|_| "設定ファイルのリンクは利用できません")?;
-    }
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap())
-        .map_err(|_| "更新設定を保存できません")?;
-    serde_json::to_writer(
-        &mut temp,
-        &Preferences {
-            check_on_startup: value,
-        },
-    )
-    .map_err(|_| "更新設定を保存できません")?;
-    temp.as_file()
-        .sync_all()
-        .map_err(|_| "更新設定を保存できません")?;
-    temp.persist(path).map_err(|_| "更新設定を保存できません")?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests;

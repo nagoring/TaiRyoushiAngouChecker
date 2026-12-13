@@ -34,6 +34,11 @@ impl Finding {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BrowserCheck {
+    pub pqc: Finding,
+    pub ech: Finding,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Assessment {
     pub support: Finding,
     pub configuration: Finding,

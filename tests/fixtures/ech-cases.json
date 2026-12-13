@@ -1,0 +1,11 @@
+[
+  {"name":"encrypted with classical PQC", "trace":"ip=192.0.2.1\nkex=X25519\nsni=encrypted", "state":"confirmed", "label":"ECH：有効"},
+  {"name":"plaintext with PQC enabled", "trace":"ip=192.0.2.1\nkex=X25519MLKEM768\nsni=plaintext", "state":"classical", "label":"ECH：未使用"},
+  {"name":"plaintext CRLF", "trace":"sni=plaintext\r\n", "state":"classical", "label":"ECH：未使用"},
+  {"name":"missing SNI despite PQC", "trace":"kex=X25519MLKEM768", "state":"unknown", "label":"ECH：判定不能"},
+  {"name":"empty", "trace":"", "state":"unknown", "label":"ECH：判定不能"},
+  {"name":"unknown value", "trace":"sni=other", "state":"unknown", "label":"ECH：判定不能"},
+  {"name":"plaintext with literal backslash", "trace":"sni=plaintext\\", "state":"unknown", "label":"ECH：判定不能"},
+  {"name":"contradictory duplicates", "trace":"sni=encrypted\nsni=plaintext", "state":"unknown", "label":"ECH：判定不能"},
+  {"name":"duplicate encrypted", "trace":"sni=encrypted\nsni=encrypted", "state":"unknown", "label":"ECH：判定不能"}
+]

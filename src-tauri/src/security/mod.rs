@@ -13,6 +13,8 @@ static CHILDREN: OnceLock<Mutex<Vec<Arc<Mutex<Child>>>>> = OnceLock::new();
 static BROWSER_GROUPS: OnceLock<Mutex<Vec<i32>>> = OnceLock::new();
 static EXITING: AtomicBool = AtomicBool::new(false);
 const LIMIT: usize = 64 * 1024;
+#[cfg(target_os = "macos")]
+mod macos_app;
 #[cfg(windows)]
 mod process_tree;
 pub struct Output {
@@ -22,6 +24,8 @@ pub struct Output {
 }
 pub fn shutdown() {
     EXITING.store(true, Ordering::SeqCst);
+    #[cfg(target_os = "macos")]
+    macos_app::shutdown();
     #[cfg(target_os = "macos")]
     if let Ok(groups) = BROWSER_GROUPS.get_or_init(Default::default).lock() {
         for group in groups.iter() {
@@ -110,6 +114,14 @@ impl BrowserSession {
 }
 
 #[cfg(windows)]
+impl BrowserSession {
+    pub(crate) fn close(self) -> Result<(), String> {
+        drop(self);
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
 impl Drop for BrowserSession {
     fn drop(&mut self) {
         self.tree.take();
@@ -125,8 +137,9 @@ impl Drop for BrowserSession {
 
 #[cfg(target_os = "macos")]
 pub(crate) struct BrowserSession {
-    child: Arc<Mutex<Child>>,
+    child: Option<Arc<Mutex<Child>>>,
     group: i32,
+    application: Option<macos_app::Application>,
 }
 #[cfg(target_os = "macos")]
 impl BrowserSession {
@@ -163,19 +176,49 @@ impl BrowserSession {
         }
         let child = Arc::new(Mutex::new(child));
         registry.push(child.clone());
-        Ok(Self { child, group })
+        Ok(Self {
+            child: Some(child),
+            group,
+            application: None,
+        })
+    }
+    pub(crate) fn start_application(
+        program: &std::path::Path,
+        args: &[&str],
+    ) -> Result<Self, String> {
+        Ok(Self {
+            child: None,
+            group: 0,
+            application: Some(macos_app::Application::start(program, args)?),
+        })
     }
     pub(crate) fn running(&self) -> bool {
+        if let Some(app) = &self.application {
+            return app.running();
+        }
         !EXITING.load(Ordering::SeqCst)
-            && self
-                .child
-                .lock()
-                .is_ok_and(|mut c| matches!(c.try_wait(), Ok(None)))
+            && self.child.as_ref().is_some_and(|child| {
+                child
+                    .lock()
+                    .is_ok_and(|mut c| matches!(c.try_wait(), Ok(None)))
+            })
+    }
+    pub(crate) fn close(self) -> Result<(), String> {
+        if let Some(app) = &self.application {
+            app.close()?;
+        }
+        drop(self);
+        Ok(())
     }
 }
+
 #[cfg(target_os = "macos")]
 impl Drop for BrowserSession {
     fn drop(&mut self) {
+        // LaunchServices apps are tracked and released by their dedicated owner.
+        if self.application.is_some() {
+            return;
+        }
         // A dedicated process group is created before exec; never target the user's browser.
         if let Ok(mut groups) = BROWSER_GROUPS.get_or_init(Default::default).lock() {
             unsafe {
@@ -183,11 +226,13 @@ impl Drop for BrowserSession {
             }
             groups.retain(|group| *group != self.group);
         }
-        if let Ok(mut child) = self.child.lock() {
-            let _ = child.wait();
-        }
-        if let Ok(mut registry) = CHILDREN.get_or_init(Default::default).lock() {
-            registry.retain(|child| !Arc::ptr_eq(child, &self.child));
+        if let Some(child) = &self.child {
+            if let Ok(mut process) = child.lock() {
+                let _ = process.wait();
+            }
+            if let Ok(mut registry) = CHILDREN.get_or_init(Default::default).lock() {
+                registry.retain(|entry| !Arc::ptr_eq(entry, child));
+            }
         }
     }
 }

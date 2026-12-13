@@ -4,8 +4,8 @@ v0.1.4から、画面下の「アプリの更新」で新しい版を確認し�
 
 ## 利用者の操作と通信
 
-- 初期状態では起動時の更新確認はオフです。「更新を確認」を押した場合だけGitHubへ接続します。
-- 「起動時に新しい版を確認する」をオンにすると、次回から起動時にGitHubへ接続します。ダウンロード・更新適用はその都度承認が必要です。
+- 更新確認は手動のみです。「更新を確認」を押した場合だけGitHubへ接続し、起動時の更新確認と設定チェックボックスはありません。以前の版で保存した起動時確認の設定は読み込みません。
+- 新しい版がある場合は、版番号・「変更内容」の専用枠・「更新して再起動」の操作枠を分けて表示します。適用は更新ボタンを押した場合だけです。
 - 接続先はGitHubのこのリポジトリのReleasesと、その配布先release-assets.githubusercontent.comです。固定のlatest.jsonを取得します。任意のURLやコマンドを画面から指定できません。
 - IP・端末情報・診断結果を送信する更新テレメトリーはありません。通常のHTTPS接続に必要な通信元IPは接続先に伝わります。更新用HTTPクライアントはCookie・認証情報を使用せず、プロキシ設定の認証情報も読み込みません。
 - 更新確認は最大128KiB、更新ファイルは最大32MiB、展開後は最大128MiBです。取得・検証に失敗した場合は現在のアプリを変更しません。
@@ -18,9 +18,9 @@ Macは署名した.app.tar.gz、Windowsは本体EXEとupdate.jsonだけを含む
 
 ## 保存先と失敗時の動作
 
-Windowsの更新設定は実行ファイル隣のdata/updates.json、更新用の本体・ヘルパー・バックアップはdata/updates内です。AppDataやOSのTEMPへ退避せず、インストーラー、レジストリ登録、WebView2の自動導入、管理者権限への昇格は行いません。アプリ本体だけを入れ替え、既存のdataは保持します。更新ヘルパーはTauri/WebViewの初期化前に動作します。
+Windowsの更新用の本体・ヘルパー・バックアップは実行ファイル隣のdata/updates内です。以前の版のdata/updates.jsonは参照せず、削除もしません。AppDataやOSのTEMPへ退避せず、インストーラー、レジストリ登録、WebView2の自動導入、管理者権限への昇格は行いません。アプリ本体だけを入れ替え、既存のdataは保持します。更新ヘルパーはTauri/WebViewの初期化前に動作します。
 
-Macの更新設定は利用者のLibrary/Application Support/app.nago.quantumcheck/updates.jsonです。更新用の一時フォルダとバックアップはアプリと同じフォルダの.qc-update-*内に作成します。配置先に書き込めなければ中止して手動更新を案内します。Finderや管理者認証を操作しません。
+Macも以前の版のLibrary/Application Support/app.nago.quantumcheck/updates.jsonは参照せず、削除もしません。更新用の一時フォルダとバックアップはアプリと同じフォルダの.qc-update-*内に作成します。配置先に書き込めなければ中止して手動更新を案内します。Finderや管理者認証を操作しません。
 
 ヘルパーは署名を再検証し、元のプロセスが終了してから本体を入れ替えます。Macはrenamex_npのアトミック交換、WindowsはReplaceFileWを使用します。同時更新はファイルロックで排他します。更新後45秒以内に画面の起動を確認できない場合は、新しく起動したプロセスを終了して元の版を復元します。復元後もdataは保持します。
 
@@ -33,3 +33,5 @@ Macの更新設定は利用者のLibrary/Application Support/app.nago.quantumche
 CIは通常のWindowsポータブルZIP・Mac DMGに加え、更新用パッケージと署名を生成します。scripts/sign-update.mjsが--app-version付きで署名し、両OSが成功した後にscripts/create-update-manifest.mjsがlatest.jsonを作ります。Releasesには通常配布物に加えて、両OSの更新用ファイル・.sig・latest.jsonを同じバージョンのリリースへ添付します。latest.jsonを公開する前に、添付の署名検証とSHA-256を確認してください。
 
 PRのCIは署名用Secretsを使いません。更新エンジンのテストでは一時的な専用鍵と模擬アプリを使い、実際のプロセス終了、起動成功時の差し替え、起動失敗時の復元を検証します。通常のアプリや外部サーバーはテストに使いません。
+
+アプリ内の変更内容はdocs/updates/v<version>.txtの短いプレーンテキストから生成します。GitHubリリース本文のダウンロード案内・表・内部用ファイルの説明とは分け、外部のHTMLを描画しません。

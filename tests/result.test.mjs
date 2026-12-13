@@ -9,7 +9,7 @@ const diagnostic = (connection, support = 'unknown', configuration = 'unknown') 
 test('enabled settings and actual communication have distinct labels and states', () => {
   assert.deepEqual(resultSummary(diagnostic('confirmed')), { state: 'confirmed', label: '耐量子暗号での通信を確認済' });
   assert.deepEqual(resultSummary(diagnostic('untested', 'supported', 'supported')), { state: 'supported', label: '耐量子暗号が有効・通信は未確認' });
-  assert.equal(resultSummary(diagnostic('untested', 'supported')).label, '耐量子暗号の対応：未確認');
+  assert.equal(resultSummary(diagnostic('untested', 'supported')).label, '未チェック');
   assert.equal(resultSummary(diagnostic('classical', 'supported', 'supported')).label, '今回の通信では耐量子暗号を使用せず');
 });
 
@@ -79,13 +79,15 @@ test('ECH evidence and failures stay separate from PQC and configuration', async
   const pqc = structuredClone({ support: report.support, connection: report.connection });
   assert.equal(echSummary(report).state, 'untested');
   setEchConnection(report, { state: 'confirmed', detail: 'sni encrypted', algorithms: [] });
-  assert.equal(echSummary(report).label, 'ECHでの通信を確認済');
+  assert.equal(echSummary(report).label, 'ECH：有効');
   assert.equal(report.ech.support.state, 'supported');
   assert.equal(report.ech.configuration, configuration);
   for (const state of ['classical', 'unknown', 'error']) {
     setEchConnection(report, { state, detail: 'latest observation', algorithms: [] });
     assert.equal(echSummary(report).state, state);
-    assert.notEqual(echSummary(report).label, 'ECHでの通信を確認済');
+    assert.notEqual(echSummary(report).label, 'ECH：有効');
+    assert.equal(report.ech.support.state, 'unknown');
+    assert.doesNotMatch(report.ech.support.detail, /未確認|バージョン/);
   }
   assert.deepEqual({ support: report.support, connection: report.connection }, pqc);
   const unconfirmed = { ...diagnostic('confirmed'), ech: diagnostic('untested') };

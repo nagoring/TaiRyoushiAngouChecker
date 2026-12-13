@@ -74,6 +74,8 @@ jobs:
           COPYFILE_DISABLE=1 tar -czf "dist-artifacts/Quantum.Check_${version}_aarch64.app.tar.gz" -C "$mount_dir" "Quantum Check.app"
           xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation -framework Security src-tauri/native/tls-test.m -o /tmp/quantum-check-native-test
           /tmp/quantum-check-native-test
+          xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework AppKit src-tauri/native/browser-test.m -o /tmp/quantum-check-browser-native-test
+          /tmp/quantum-check-browser-native-test
       - name: Collect macOS DMG
         if: runner.os == 'macOS'
         shell: pwsh

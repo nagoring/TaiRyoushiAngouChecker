@@ -137,7 +137,6 @@ pub fn diagnose() -> Diagnostic {
         );
         d.configuration=Finding::unknown("AppleのURLSession / Network.frameworkと従来のTLS APIは別です。OS全体の設定変更は提供しません");
         d.notes.push("通信チェックはURLSessionの一時セッションを使用します。Safariや他のAPI・アプリ全体の結果ではありません".into());
-        d.notes.push("AppleはmacOS 26の推奨APIでPQC TLSを案内していますが、本アプリはバージョンのみで対応判定しません".into());
         d
     }
 }

@@ -37,6 +37,12 @@
 
 - [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html)：ECHはClientHello内の接続先名などを暗号化するTLS拡張。PQC鍵交換の使用とは別に判定する。
 - [Cloudflare ECH Protocol](https://developers.cloudflare.com/ssl/edge-certificates/ech/)：ECHにはDNSのHTTPSレコード内の構成情報が必要。DNS・ネットワーク側の制限でECHを利用できなくなるため、平文接続をブラウザ非対応の根拠にしない。
-- [IETF 127 DINRGのECH測定資料](https://datatracker.ietf.org/meeting/127/materials/slides-127-dinrg-ech-at-scale-centralization-and-privileged-linkability-00)：Cloudflare固有のサーバー側観測 `sni=encrypted` を確認方法として記載。アプリは固定の `https://crypto.cloudflare.com/cdn-cgi/trace` の `sni=encrypted` / `plaintext` のみを既知値として扱い、それ以外・欠落・重複を判定不能とする。これは暗号ハンドシェイクをパケット解析する検査ではない。
+- [IETF 127 DINRGのECH測定資料](https://datatracker.ietf.org/meeting/127/materials/slides-127-dinrg-ech-at-scale-centralization-and-privileged-linkability-00)：Cloudflare固有のサーバー側観測 `sni=encrypted` を確認方法として記載。アプリは固定の `https://www.cloudflare.com/cdn-cgi/trace` の `sni=encrypted` / `plaintext` のみを既知値として扱い、それ以外・欠落・重複を判定不能とする。これは暗号ハンドシェイクをパケット解析する検査ではない。
 
 自動チェックは既存のCDP・BiDi・Safari WebDriverで取得フィールドを `sni` に切り替える。CDP/BiDi/WebDriverでページ全体やIPをRustへ渡さない。WindowsのChrome・Braveの既存dump-dom経路では取得ページから固定フィールドだけを結果へ残し、生出力は保存しない。外部DoHを有効化したり普段のDNS・ブラウザ設定を変更したりしない。
+
+## macOSのブラウザ起動（次版向け修正）
+
+[Apple NSWorkspace.openApplication](https://developer.apple.com/documentation/appkit/nsworkspace/openapplication(at:configuration:completionhandler:))と[OpenConfiguration](https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration)の新規インスタンス起動を使う。createsNewApplicationInstanceを有効、既存アプリの代用・前面化・最近使った項目への追加・認証UIを無効とし、一時プロファイルの固定引数を渡す。OSの保護は変更せず、起動拒否は失敗として扱う。
+
+[同様の直接起動によるApp Management通知の報告](https://github.com/foomo/dockprox/blob/main/docs/guide/menubar.md#isolated-chrome)は原因候補の参考情報。利用者の通知と照合するため、標準APIの起動・取得・終了をローカル模擬ページで検証する。通知が出なくなったことの利用者環境での確認とは区別する。

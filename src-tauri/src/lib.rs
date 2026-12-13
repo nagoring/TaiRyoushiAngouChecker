@@ -8,7 +8,7 @@ pub mod updates;
 mod app {
     use crate::{
         diagnostics,
-        models::{DesktopReport, Finding},
+        models::{BrowserCheck, DesktopReport, Finding},
     };
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -78,29 +78,12 @@ mod app {
         work(move || diagnostics::browser::open(&id, consent)).await
     }
     #[tauri::command]
-    async fn test_browser(id: String, consent: bool) -> Result<Finding, String> {
-        work(move || diagnostics::browser::test(&id, consent)).await
+    async fn test_browser(id: String, consent: bool) -> Result<BrowserCheck, String> {
+        work(move || diagnostics::browser::test_both(&id, consent)).await
     }
     #[tauri::command]
-    async fn open_browser_ech(id: String, consent: bool) -> Result<(), String> {
-        work(move || diagnostics::browser::open_ech(&id, consent)).await
-    }
-    #[tauri::command]
-    async fn test_browser_ech(id: String, consent: bool) -> Result<Finding, String> {
-        work(move || diagnostics::browser::test_ech(&id, consent)).await
-    }
-    #[tauri::command]
-    fn update_preferences() -> Result<crate::updates::Settings, String> {
-        let prefs = crate::updates::preferences()?;
-        Ok(crate::updates::Settings {
-            check_on_startup: prefs.check_on_startup,
-            last_result: crate::updates::transaction::last_result(),
-        })
-    }
-    #[tauri::command]
-    fn set_update_preferences(check_on_startup: bool) -> Result<(), String> {
-        let _guard = Busy::acquire()?;
-        crate::updates::save_preferences(check_on_startup)
+    fn update_status() -> Option<&'static str> {
+        crate::updates::transaction::last_result()
     }
     #[tauri::command]
     async fn check_update(
@@ -166,12 +149,9 @@ mod app {
                 test_schannel,
                 open_browser_trace,
                 test_browser,
-                test_browser_ech,
-                open_browser_ech,
                 frontend_ready,
                 log_action,
-                update_preferences,
-                set_update_preferences,
+                update_status,
                 check_update,
                 install_update
             ])
